@@ -1,2 +1,2 @@
 agent_morpheus_common_lib @ git+https://github.com/vbelouso/vulnerability-analysis.git@refactor-embedding#subdirectory=src/agent_morpheus_common_lib
-boto3==1.38.29
+minio==7.2.15
