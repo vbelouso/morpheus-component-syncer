@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 s3_config = S3Config()
 
-s3 = S3StorageClient(
+s3_storage_client = S3StorageClient(
     endpoint=s3_config.endpoint,
     access_key=s3_config.access_key,
     secret_key=s3_config.secret_key,
@@ -40,7 +40,7 @@ class DummyEmbedding:
 
 GIT_DIRECTORY = Path("/tmp/git")
 SHA_COMMIT_META_KEY = "x-amz-meta-commit-sha"
-bucket_name = "cloud-syncer"
+DEFAULT_BUCKET_NAME = "cloud-syncer"
 
 
 json_str = """
@@ -82,13 +82,13 @@ json_str = """
 """
 
 
-class GitSourceInfoWithReportID(BaseModel):
+class GitSourceInfoExtended(BaseModel):
     report_id: str
     source_info: List[GitSourceInfo]
 
 
-def parse_payload(json_data: str) -> GitSourceInfoWithReportID:
-    return GitSourceInfoWithReportID.model_validate_json(json_data)
+def parse_payload(json_data: str) -> GitSourceInfoExtended:
+    return GitSourceInfoExtended.model_validate_json(json_data)
 
 
 def get_repo_s3_prefix(repo_url: str, ref: str) -> str:
@@ -118,15 +118,13 @@ def get_remote_commit_sha(repo_url: str, ref_name: str) -> str | None:
         return None
 
 
-def construct_pickle_file_name(repo_url: str, repo_ref: str) -> str:
+def build_cache_filename(repo_url: str, repo_ref: str) -> str:
     return (
         f"{repo_url.replace('//', '.').replace('/', '.').replace(':', '')}-{repo_ref}"
     )
 
 
-def collect_and_serialize_documents(
-    source_info: GitSourceInfoWithReportID, base_repo_dir: Path
-) -> Path:
+def process_documents(source_info: GitSourceInfoExtended, base_repo_dir: Path) -> Path:
     try:
         embedder = DocumentEmbedding(
             embedding=DummyEmbedding(), git_directory=base_repo_dir
@@ -138,9 +136,7 @@ def collect_and_serialize_documents(
             )
             return None
         repo_path = embedder.get_repo_path(source_info)
-        pickle_file_name = construct_pickle_file_name(
-            source_info.git_repo, source_info.ref
-        )
+        pickle_file_name = build_cache_filename(source_info.git_repo, source_info.ref)
         pickle_path = repo_path / pickle_file_name
 
         with open(pickle_path, "wb") as f:
@@ -152,16 +148,16 @@ def collect_and_serialize_documents(
         return repo_path
     except Exception as e:
         logger.error(
-            f"Error in collect_and_serialize_documents for {source_info.git_repo}: {e}",
+            f"Error in processing documents for {source_info.git_repo}: {e}",
             exc_info=True,
         )
         return None
 
 
 def upload_repo(
-    s3client: S3StorageClient,
+    s3_client: S3StorageClient,
     repo_path: Path,
-    bucket: str,
+    bucket_name: str,
     s3_prefix: str,
     metadata_map: dict[str, dict] | None = None,
 ) -> dict[str, int]:
@@ -169,7 +165,7 @@ def upload_repo(
     files_to_upload = [f for f in repo_path.rglob("*") if f.is_file()]
     stats["total"] = len(files_to_upload)
     logger.info(
-        f"Found {stats['total']} files to potentially upload from {repo_path} to {s3_prefix}"
+        f"Found {stats['total']} files to upload from {repo_path} to {s3_prefix}"
     )
     for file in files_to_upload:
         relative_key = file.relative_to(repo_path).as_posix()
@@ -177,7 +173,7 @@ def upload_repo(
         metadata = metadata_map.get(file.name) if metadata_map else None
 
         try:
-            s3client.upload_file(bucket, s3_key, str(file), metadata)
+            s3_client.upload_file(bucket_name, s3_key, str(file), metadata)
             stats["uploaded"] += 1
         except S3Error as e:
             logger.error(f"Upload failed for {s3_key}: {e}")
@@ -199,7 +195,10 @@ def upload_repo(
 
 
 def process_repository(
-    source_info: GitSourceInfoWithReportID, base_repo_dir: Path, bucket: str
+    source_info: GitSourceInfoExtended,
+    base_repo_dir: Path,
+    bucket_name: str,
+    s3_client: S3StorageClient,
 ):
     code_source = next(
         (src for src in source_info.source_info if src.source_type == "code"), None
@@ -207,35 +206,68 @@ def process_repository(
     if not code_source:
         logger.warning("No code source found.")
         return
+
     commit_sha = get_remote_commit_sha(code_source.git_repo, code_source.ref)
     if not commit_sha:
         logger.error(f"Can't resolve SHA for {code_source.git_repo}@{code_source.ref}")
         return
-    s3_prefix = get_repo_s3_prefix(code_source.git_repo, code_source.ref)
-    pickle_name = construct_pickle_file_name(code_source.git_repo, code_source.ref)
-    cached_sha = s3.get_object_metadata(
-        bucket, f"{s3_prefix}{pickle_name}", SHA_COMMIT_META_KEY
-    )
 
-    if cached_sha == commit_sha:
-        logger.info(f"Already up to date in S3: {s3_prefix}{pickle_name}")
+    if is_repo_synced(code_source, commit_sha, bucket_name, s3_client):
+        logger.info(
+            f"Repository {code_source.git_repo}@{code_source.ref} is already up to date"
+        )
         return
 
-    repo_path = collect_and_serialize_documents(code_source, base_repo_dir)
-    s3.delete_content(bucket_name, s3_prefix)
+    repo_path = process_documents(code_source, base_repo_dir)
+    if not repo_path:
+        logger.error(f"Failed to collect documents for {code_source.git_repo}")
+        return
+
+    sync_repo_to_s3(code_source, commit_sha, repo_path, bucket_name, s3_client)
+
+
+def sync_repo_to_s3(
+    source: GitSourceInfo,
+    commit_sha: str,
+    repo_path: Path,
+    bucket_name: str,
+    s3_client: S3StorageClient,
+):
+    s3_prefix = get_repo_s3_prefix(source.git_repo, source.ref)
+    pickle_name = build_cache_filename(source.git_repo, source.ref)
+
+    s3_client.delete_content(bucket_name, s3_prefix)
     time.sleep(3)
     upload_repo(
-        s3client=s3,
+        s3_client=s3_client,
         repo_path=repo_path,
-        bucket=bucket,
+        bucket_name=bucket_name,
         s3_prefix=s3_prefix,
         metadata_map={pickle_name: {"commit-sha": commit_sha}},
     )
 
 
+def is_repo_synced(
+    source: GitSourceInfo,
+    current_sha: str,
+    bucket_name: str,
+    s3_client: S3StorageClient,
+) -> bool:
+    s3_prefix = get_repo_s3_prefix(source.git_repo, source.ref)
+    pickle_name = build_cache_filename(source.git_repo, source.ref)
+
+    cached_sha = s3_client.get_object_metadata(
+        bucket_name, f"{s3_prefix}{pickle_name}", SHA_COMMIT_META_KEY
+    )
+    return cached_sha == current_sha
+
+
 if __name__ == "__main__":
-    GIT_DIRECTORY.parent.mkdir(parents=True, exist_ok=True)
+    GIT_DIRECTORY.mkdir(parents=True, exist_ok=True)
     parsed = parse_payload(json_str)
     process_repository(
-        source_info=parsed, base_repo_dir=GIT_DIRECTORY, bucket=bucket_name
+        source_info=parsed,
+        base_repo_dir=GIT_DIRECTORY,
+        bucket_name=DEFAULT_BUCKET_NAME,
+        s3_client=s3_storage_client,
     )

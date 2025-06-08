@@ -1,12 +1,12 @@
 # Morpheus Component Syncer
 
-This project provides a Python script to clone a Git repository, process its documents, and synchronize the content to an S3-compatible storage (like MinIO). It leverages `boto3` for S3 operations and `gitpython` for Git interactions.
+This project provides a Python script to clone a Git repository, process its documents, and synchronize the content to Minio. It leverages `MinIO Python Client` for S3 operations and `gitpython` for Git interactions.
 
 ## Features
 
 * Clones/updates a Git repository locally.
-* Serializes processed documents (e.g., embeddings) into a `documents.pkl` file.
-* Synchronizes the repository content (including the `documents.pkl` file) to an S3 bucket.
+* Serializes processed documents into a pickle file.
+* Synchronizes the repository content (including the pickle file) to an S3 bucket.
 * **"Delete all and upload new" synchronization strategy:** Ensures the S3 prefix accurately reflects the current state of the filtered repository by deleting existing content before uploading.
 * Uses commit SHA to determine if synchronization is needed.
 
@@ -80,28 +80,19 @@ While you can use the root credentials (`ROOTNAME:CHANGEME123`), it's better pra
 
 ## Configuration
 
-Open Python script (e.g., `check_embed.py`) and update the `boto3` client configuration with your MinIO API keys:
+Open Python script (e.g., `repo_processor.py`) and update the `S3StorageClient` client configuration with your MinIO API keys:
 
 ```python
-s3 = boto3.client(
-    "s3",
-    endpoint_url="http://localhost:9000",
-    aws_access_key_id="YOUR_MINIO_ACCESS_KEY", # <--- UPDATE THIS
-    aws_secret_access_key="YOUR_MINIO_SECRET_KEY", # <--- UPDATE THIS
+s3_config = S3Config()
+
+s3_storage_client = S3StorageClient(
+    endpoint=s3_config.endpoint,
+    access_key=s3_config.access_key,
+    secret_key=s3_config.secret_key,
+    secure=s3_config.secure,
 )
 
-
-bucket_name = "cloud-syncer" # Ensure this matches your created bucket name
-
-# Update source_info with your desired Git repository and filters
-source_info = GitSourceInfo(
-    git_repo="https://github.com/vbelouso/cluster-iq",
-    ref="main", # The branch to synchronize
-    include=["**/*.go"], # Files to include (glob patterns)
-    exclude=["tests/**"], # Files to exclude (glob patterns)
-    source_type="code",
-    type="git",
-)
+DEFAULT_BUCKET_NAME = "cloud-syncer" # Ensure this matches your created bucket name
 ```
 
 ## Running the Script
@@ -109,14 +100,14 @@ source_info = GitSourceInfo(
 Make sure your virtual environment is activated and MinIO is running.
 
 ```bash
-python check_embed.py
+python repo_processor.py
 ```
 
 The script will:
 
 1. Check the remote Git repository for the latest commit SHA.
-2. Compare it with the SHA of `documents.pkl` stored in S3.
+2. Compare it with the SHA of a pickle file stored in S3.
 3. If the local repository is not up-to-date in S3, it will:
-    a. Clone/update the Git repository locally and generate `documents.pkl`.
+    a. Clone/update the Git repository locally and generate a pickle file.
     b. Delete all existing content within the specific repository/branch prefix in your S3 bucket.
     c. Upload the newly processed and filtered content from the local repository to S3.

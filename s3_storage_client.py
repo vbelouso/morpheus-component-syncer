@@ -1,4 +1,5 @@
 import logging
+from pathlib import Path
 
 import urllib3
 from minio import Minio
@@ -92,7 +93,7 @@ class S3StorageClient:
         self,
         bucket: str,
         object_name: str,
-        file_path: str,
+        file_path: Path,
         metadata: dict | None = None,
     ):
         try:
