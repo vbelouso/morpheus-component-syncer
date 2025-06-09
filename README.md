@@ -7,7 +7,6 @@ This project provides a Python script to clone a Git repository, process its doc
 * Clones/updates a Git repository locally.
 * Serializes processed documents into a pickle file.
 * Synchronizes the repository content (including the pickle file) to an S3 bucket.
-* **"Delete all and upload new" synchronization strategy:** Ensures the S3 prefix accurately reflects the current state of the filtered repository by deleting existing content before uploading.
 * Uses commit SHA to determine if synchronization is needed.
 
 ## Setup
@@ -78,29 +77,57 @@ While you can use the root credentials (`ROOTNAME:CHANGEME123`), it's better pra
 
 **Important:** Note down the **Access Key** and **Secret Key** as you will need to update them in Python script.
 
-## Configuration
+### 4. Configure Environment Variables
 
-Open Python script (e.g., `repo_processor.py`) and update the `S3StorageClient` client configuration with your MinIO API keys:
+**Before running the script, you must configure the necessary environment variables.** These variables provide the script with connection details for MinIO and other operational parameters.
 
-```python
-s3_config = S3Config()
+You can set these variables in your shell before running the script, or by creating a `.env` file
 
-s3_storage_client = S3StorageClient(
-    endpoint=s3_config.endpoint,
-    access_key=s3_config.access_key,
-    secret_key=s3_config.secret_key,
-    secure=s3_config.secure,
-)
+**Example of setting in shell:**
 
-DEFAULT_BUCKET_NAME = "cloud-syncer" # Ensure this matches your created bucket name
+```bash
+export MINIO_ACCESS_KEY=<PLACEHOLDER>
+export MINIO_SECRET_KEY=<PLACEHOLDER>
+export MINIO_ENDPOINT=localhost:9000
+export MINIO_SECURE=False
+export MINIO_RETRIES=3
+export MINIO_BACKOFF=0.2
+export NUMBER_OF_WORKERS=1
+export JOB_COMPLETION_INDEX=0
+export K_EVENT_PATH=event.json
+export LOG_LEVEL=DEBUG
 ```
+
+Alternatively, if you use a `.env` file (ensure it's in the same directory as `main.py`):
+
+```ini
+MINIO_ACCESS_KEY=<PLACEHOLDER>
+MINIO_SECRET_KEY=<PLACEHOLDER>
+MINIO_ENDPOINT=localhost:9000
+MINIO_SECURE=False
+MINIO_RETRIES=3
+MINIO_BACKOFF=0.2
+NUMBER_OF_WORKERS=1
+JOB_COMPLETION_INDEX=0
+K_EVENT_PATH=event.json
+LOG_LEVEL=DEBUG
+```
+
+### 5. Workload Examples (Knative Events)
+
+This project is designed to process data triggered by Knative events. You can test different processing scenarios using the provided example event files:
+
+* `event.json`: A sample Knative event file demonstrating a complex workload with multiple source items.
+* `event_single.json`: A sample Knative event file demonstrating a workload with a single source item.
+
+The `K_EVENT_PATH` environment variable should be set to the path of the event file you wish to process.
 
 ## Running the Script
 
 Make sure your virtual environment is activated and MinIO is running.
 
 ```bash
-python repo_processor.py
+python main.py
 ```
 
 The script will:
@@ -111,3 +138,18 @@ The script will:
     a. Clone/update the Git repository locally and generate a pickle file.
     b. Delete all existing content within the specific repository/branch prefix in your S3 bucket.
     c. Upload the newly processed and filtered content from the local repository to S3.
+
+## Available Environment Variables
+
+| Variable               | Value            | Description                                                                                   |
+| :--------------------- | :--------------- | :-------------------------------------------------------------------------------------------- |
+| `MINIO_ACCESS_KEY`     | `XREduEhozw`     | The access key for your MinIO storage bucket.                                                 |
+| `MINIO_SECRET_KEY`     | `KrqjPdqgdFYU0`  | The secret key for your MinIO storage bucket.                                                 |
+| `MINIO_ENDPOINT`       | `localhost:9000` | The endpoint (host and port) of your MinIO server.                                            |
+| `MINIO_SECURE`         | `False`          | Set to `True` if your MinIO connection should use HTTPS/SSL; `False` for HTTP.                |
+| `MINIO_RETRIES`        | `3`              | The number of times to retry failed MinIO operations.                                         |
+| `MINIO_BACKOFF`        | `0.2`            | The backoff factor for retries                                                                |
+| `NUMBER_OF_WORKERS`    | `1`              | The number of worker processes(pods) to run concurrently.                                     |
+| `JOB_COMPLETION_INDEX` | `0`              | An index used to identify a specific Kubernetes job instance.                                 |
+| `K_EVENT_PATH`         | `event.json`     | The file path where event data is expected to be found.                                       |
+| `LOG_LEVEL`            | `DEBUG`          | The minimum logging level to display (e.g., `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`). |
