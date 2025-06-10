@@ -59,7 +59,7 @@ This command starts MinIO on port `9000` (API) and `9001` (Console) with default
 
 #### b. Create an S3 Bucket
 
-Access the MinIO Console in your browser (e.g., `http://localhost:9001`). Log in with `minioadmin`/`minioadmin`.
+Access the MinIO Console in your browser (e.g., `http://localhost:9001`).
 
 1. Navigate to **Buckets**.
 2. Click on the **+ Create Bucket** button.

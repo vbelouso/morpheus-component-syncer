@@ -3,7 +3,9 @@ import json
 import logging
 import os
 import sys
-from typing import List, Tuple
+import time
+from concurrent.futures import ProcessPoolExecutor
+from typing import Any, Dict, List, Tuple
 
 from dotenv import load_dotenv
 
@@ -15,26 +17,27 @@ from models import (
     WorkerSettings,
 )
 from repo_processor import process_repository_payload
-from s3_storage_client import S3Config, S3StorageClient
+from s3_storage_client import S3Config
 
 load_dotenv()
 
 
 class Worker:
-    def __init__(self, s3_client: S3StorageClient):
-        self.s3_client = s3_client
+    def __init__(self, s3_config: S3Config, process_executor: ProcessPoolExecutor):
+        self.s3_config = s3_config
+        self.process_executor = process_executor
 
     async def process_single_component(
-        self, workload: ScanRequest
+        self, component: ScanRequest
     ) -> ComponentProcessResult:
         try:
             loop = asyncio.get_event_loop()
             result = await loop.run_in_executor(
-                None,
+                self.process_executor,
                 process_repository_payload,
-                workload.report_id,
-                workload.source_info,
-                self.s3_client,
+                component.report_id,
+                component.source_info,
+                self.s3_config,
             )
             if result.get("status") == ScanProcessResult.successful.value:
                 status = ScanProcessResult.successful
@@ -51,12 +54,12 @@ class Worker:
                     )
                 }
             return ComponentProcessResult(
-                report_id=workload.report_id, status=status, details=details
+                report_id=component.report_id, status=status, details=details
             )
         except Exception as e:
             logger.error(f"Error processing component: {e}", exc_info=True)
             return ComponentProcessResult(
-                report_id=workload.report_id,
+                report_id=component.report_id,
                 status=ScanProcessResult.error,
                 details={"error": str(e), "type": type(e).__name__},
             )
@@ -92,10 +95,10 @@ def calculate_batch_info(total_tasks: int) -> Tuple[int, int]:
     return batch_size, offset
 
 
-async def process_workloads(
-    workloads: List[ScanRequest], worker: Worker
+async def process_components(
+    components: List[ScanRequest], worker: Worker
 ) -> Tuple[int, List[ComponentProcessResult]]:
-    total_tasks = len(workloads)
+    total_tasks = len(components)
     logger.info(
         f"Starting analysis for the incoming request. Total tasks: {total_tasks}"
     )
@@ -106,12 +109,9 @@ async def process_workloads(
         logger.info(f"Pod {pod_index + 1} finished (no components assigned).")
         return 0, []
 
-    processed_count = 0
-    processing_results: List[ComponentProcessResult] = []
-
-    assigned_workloads = workloads[offset : offset + batch_size]
+    assigned_components = components[offset : offset + batch_size]
     tasks = [
-        worker.process_single_component(workload) for workload in assigned_workloads
+        worker.process_single_component(component) for component in assigned_components
     ]
     processing_results: List[ComponentProcessResult] = await asyncio.gather(
         *tasks, return_exceptions=False
@@ -123,12 +123,12 @@ async def process_workloads(
             processed_count += 1
         logger.info(f"Processed report {result.report_id}: {result.status.value}")
 
-    logger.info(f"Successfully processed: {processed_count}/{batch_size} workloads")
+    logger.info(f"Successfully processed: {processed_count}/{batch_size} components")
     return processed_count, processing_results
 
 
 def parse_knative_event(event_data: dict) -> List[ScanRequest]:
-    workloads = []
+    components = []
     if "data" not in event_data:
         logger.error(f"Invalid event structure: {event_data}")
         sys.exit(1)
@@ -145,67 +145,118 @@ def parse_knative_event(event_data: dict) -> List[ScanRequest]:
                     f"Skipping invalid repository data (missing fields): {repo_data}"
                 )
                 continue
-            workload = ScanRequest(
+            component = ScanRequest(
                 report_id=repo_data["report_id"], source_info=repo_data["source_info"]
             )
-            workloads.append(workload)
+            components.append(component)
     elif isinstance(data, dict) and "report_id" in data and "source_info" in data:
-        workload = ScanRequest(
+        component = ScanRequest(
             report_id=data["report_id"], source_info=data["source_info"]
         )
-        workloads.append(workload)
+        components.append(component)
 
     else:
         raise ValueError(
             f"Unrecognized event data format. Expected list or dict with report_id/source_info, got: {type(data)}"
         )
 
-    return workloads
+    return components
 
 
-async def main():
-    setup_logging(worker_settings.log_level)
-
+def _load_s3_config() -> S3Config:
     try:
         s3_config = S3Config()
-        s3_client = S3StorageClient(
-            endpoint=s3_config.endpoint,
-            access_key=s3_config.access_key,
-            secret_key=s3_config.secret_key,
-            secure=s3_config.secure,
-        )
-        logger.debug("S3StorageClient initialized successfully.")
+        logger.debug("S3Config initialized successfully.")
+        return s3_config
     except Exception as e:
-        logger.critical(f"Failed to initialize S3StorageClient: {e}", exc_info=True)
+        logger.critical(f"Failed to initialize S3Config: {e}", exc_info=True)
         sys.exit(1)
 
-    worker = Worker(s3_client)
 
-    if not os.path.exists(K_EVENT_PATH):
-        logger.error(f"Event file not found at {K_EVENT_PATH}")
-        sys.exit(1)
+def _initialize_process_executor(max_workers: int) -> ProcessPoolExecutor:
+    logger.debug(f"Initializing ProcessPoolExecutor with {max_workers} workers.")
+    return ProcessPoolExecutor(max_workers)
 
-    with open(K_EVENT_PATH) as f:
-        raw_event = json.load(f)
+
+def _read_knative_event_data(event_path: str) -> Dict[str, Any]:
     try:
-        workloads = parse_knative_event(raw_event)
-        logger.debug(f"Parsed {len(workloads)} repository workloads from event")
-    except Exception as e:
-        logger.error(f"Failed to parse workloads from event: {e}")
-        sys.exit(1)
-    processed_count, results = await process_workloads(workloads, worker)
-    logger.info(
-        f"Pod {pod_index + 1} completed processing: {processed_count} successful"
-    )
+        if not os.path.exists(event_path):
+            logger.error(f"Event file not found at {event_path}")
+            sys.exit(1)
 
-    logger.info(f"Pod {pod_index + 1} processed {processed_count} components")
+        with open(event_path) as f:
+            event_data = json.load(f)
+            return event_data
+    except FileNotFoundError as e:
+        logger.critical(f"Critical error: {e}", exc_info=True)
+        sys.exit(1)
+    except json.JSONDecodeError as e:
+        logger.critical(
+            f"Failed to parse JSON from event file {event_path}: {e}", exc_info=True
+        )
+        sys.exit(1)
+    except Exception as e:
+        logger.critical(
+            f"An unexpected error occurred while reading event file {event_path}: {e}",
+            exc_info=True,
+        )
+        sys.exit(1)
+
+
+def _parse_components_from_event(event_data: Dict[str, Any]) -> List[ScanRequest]:
+    components: List[ScanRequest]
+    try:
+        components = parse_knative_event(event_data)
+        logger.info(f"Parsed {len(components)} component(s) from event.")
+        if not components:
+            logger.warning("No valid components parsed from the event. Exiting.")
+            sys.exit(0)
+        return components
+    except ValueError as e:
+        logger.critical(f"Failed to parse component(s) from event: {e}", exc_info=True)
+        sys.exit(1)
+    except Exception as e:
+        logger.critical(
+            f"An unexpected error occurred during component(s) parsing: {e}",
+            exc_info=True,
+        )
+        sys.exit(1)
+
+
+def _report_final_results(
+    processed_count: int, total_components: int, results: List[ComponentProcessResult]
+):
+    logger.info(
+        f"Pod {pod_index + 1} completed processing: {processed_count} successful out of {total_components} total tasks."
+    )
 
     errors = [r for r in results if r.status == ScanProcessResult.error]
     if errors:
         logger.warning(f"{len(errors)} errors occurred during processing:")
         for r in errors:
             logger.warning(f"- Report ID {r.report_id}: {r.details}")
+        sys.exit(1)
+    else:
+        logger.info("All components processed successfully.")
+
+
+async def main():
+    s3_config = _load_s3_config()
+    max_process_workers = os.cpu_count() if os.cpu_count() else 1
+
+    with _initialize_process_executor(max_process_workers) as process_executor:
+        worker = Worker(s3_config, process_executor)
+        event_data = _read_knative_event_data(K_EVENT_PATH)
+        components = _parse_components_from_event(event_data)
+        processing_start_time = time.perf_counter()
+        processed_count, results = await process_components(components, worker)
+        processing_end_time = time.perf_counter()
+        logger.info(
+            f"Total processing time for components: {processing_end_time - processing_start_time:.2f} seconds."
+        )
+        _report_final_results(processed_count, len(components), results)
 
 
 if __name__ == "__main__":
+    setup_logging(worker_settings.log_level)
     asyncio.run(main())

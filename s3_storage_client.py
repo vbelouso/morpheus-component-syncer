@@ -60,6 +60,7 @@ class S3StorageClient:
             stat = self.client.stat_object(bucket, object_key)
             if meta_key:
                 return stat.metadata.get(meta_key)
+            return stat.metadata
         except S3Error as e:
             if e.code == "NoSuchKey":
                 logger.debug(f"Object not found: s3://{bucket}/{object_key}")
