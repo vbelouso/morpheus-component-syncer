@@ -26,7 +26,7 @@ class DummyEmbedding:
         return "DummyEmbedding"
 
 
-SHA_COMMIT_META_KEY = "commit-sha"
+SHA_COMMIT_META_KEY = "x-amz-meta-commit-sha"
 DEFAULT_BUCKET_NAME = "cloud-syncer"
 
 

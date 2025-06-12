@@ -1,8 +1,8 @@
 {
   "specversion": "1.0",
-  "id": "123",
-  "source": "my/curl/command",
-  "type": "my.demo.event",
+  "id": "3540756c-8e94-440c-976d-a3b669f3c3bb",
+  "source": "agent.morpheus.client",
+  "type": "component.analysis",
   "datacontenttype": "application/json",
   "data": [
     {
@@ -13,28 +13,15 @@
           "source_type": "code",
           "git_repo": "https://github.com/nv-morpheus/Morpheus.git",
           "ref": "v24.03.02",
-          "include": [
-            "**/*.cpp",
-            "**/*.cu",
-            "**/*.cuh",
-            "**/*.h",
-            "**/*.hpp",
-            "**/*.ipynb",
-            "**/*Dockerfile"
-          ],
-          "exclude": [
-            "tests/**/*"
-          ]
+          "include": ["**/*.cpp", "**/*.cu", "**/*.cuh", "**/*.h", "**/*.hpp", "**/*.ipynb", "**/*Dockerfile"],
+          "exclude": ["tests/**/*"]
         },
         {
           "type": "git",
           "source_type": "doc",
           "git_repo": "https://github.com/nv-morpheus/Morpheus.git",
           "ref": "v24.03.02",
-          "include": [
-            "**/*.md",
-            "docs/**/*.rst"
-          ],
+          "include": ["**/*.md", "docs/**/*.rst"],
           "exclude": []
         }
       ]
@@ -47,28 +34,15 @@
           "source_type": "code",
           "git_repo": "https://github.com/nv-morpheus/Morpheus.git",
           "ref": "v24.06.01",
-          "include": [
-            "**/*.cpp",
-            "**/*.cu",
-            "**/*.cuh",
-            "**/*.h",
-            "**/*.hpp",
-            "**/*.ipynb",
-            "**/*Dockerfile"
-          ],
-          "exclude": [
-            "tests/**/*"
-          ]
+          "include": ["**/*.cpp", "**/*.cu", "**/*.cuh", "**/*.h", "**/*.hpp", "**/*.ipynb", "**/*Dockerfile"],
+          "exclude": ["tests/**/*"]
         },
         {
           "type": "git",
           "source_type": "doc",
           "git_repo": "https://github.com/nv-morpheus/Morpheus.git",
           "ref": "v24.06.01",
-          "include": [
-            "**/*.md",
-            "docs/**/*.rst"
-          ],
+          "include": ["**/*.md", "docs/**/*.rst"],
           "exclude": []
         }
       ]

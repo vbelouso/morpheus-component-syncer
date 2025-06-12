@@ -1,6 +1,6 @@
 import logging
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, List, Optional
 
 import urllib3
 from minio import Minio
@@ -84,7 +84,24 @@ class S3StorageClient:
         for err in errors:
             logger.error(f"Error deleting {err.object_name}: {err}")
 
-    def sync_directory(self, bucket: str, local_path: Path, s3_prefix: str):
+    def sync_directory(
+        self,
+        bucket: str,
+        local_path: Path,
+        s3_prefix: str,
+        exclude: Optional[List[str]] = None,
+    ):
+        """
+        Synchronizes a local directory with an S3 prefix.
+
+        Args:
+            bucket (str): The name of the S3 bucket.
+            local_path (Path): The local directory path to sync from.
+            s3_prefix (str): The S3 prefix to sync to.
+            exclude (Optional[List[str]]): A list of directory or file names to exclude.
+                If None (default), it will exclude ['.git'].
+                If an empty list [] is provided, no files will be excluded.
+        """
         s3_prefix = s3_prefix.rstrip("/") + "/"
 
         remote_keys = {
@@ -95,11 +112,24 @@ class S3StorageClient:
             for p in local_path.rglob("*")
             if p.is_file()
         }
+        exclude_list = exclude if exclude is not None else [".git"]
+        exclude_set = set(exclude_list)
+        if exclude_set:
+            logger.debug(f"Excluding paths containing: {sorted(list(exclude_set))}")
+
+        local_files_map = {}
+        for p in local_path.rglob("*"):
+            if exclude_set:
+                relative_path_parts = p.relative_to(local_path).parts
+                if not exclude_set.isdisjoint(relative_path_parts):
+                    continue
+
+            if p.is_file():
+                local_files_map[p.relative_to(local_path).as_posix()] = p
         local_keys = set(local_files_map.keys())
 
         keys_to_upload = local_keys - remote_keys
         keys_to_delete = remote_keys - local_keys
-        # TODO. Review
         if keys_to_upload:
             logger.debug(f"Files to upload: {sorted(list(keys_to_upload))}")
         if keys_to_delete:
