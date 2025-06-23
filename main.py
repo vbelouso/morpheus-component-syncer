@@ -5,6 +5,7 @@ import os
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 from dotenv import load_dotenv
@@ -35,7 +36,7 @@ class Worker:
             result = await loop.run_in_executor(
                 self.process_executor,
                 process_repository_payload,
-                component.report_id,
+                component.scan_id,
                 component.source_info,
                 self.s3_config,
             )
@@ -54,18 +55,25 @@ class Worker:
                     )
                 }
             return ComponentProcessResult(
-                report_id=component.report_id, status=status, details=details
+                scan_id=component.scan_id, status=status, details=details
             )
         except Exception as e:
             logger.error(f"Error processing component: {e}", exc_info=True)
             return ComponentProcessResult(
-                report_id=component.report_id,
+                scan_id=component.scan_id,
                 status=ScanProcessResult.error,
                 details={"error": str(e), "type": type(e).__name__},
             )
 
 
-K_EVENT_PATH = os.getenv("K_EVENT_PATH", "/etc/jobsink-event/event")
+# Resolve the full event file path
+# K_EVENT_PATH can be a directory (in pods) or a file.
+# If it's a directory, append the standard 'event' filename
+event_path_from_env = Path(os.getenv("K_EVENT_PATH", "/etc/jobsink-event"))
+if event_path_from_env.is_dir():
+    K_EVENT_PATH = event_path_from_env / "event"
+else:
+    K_EVENT_PATH = event_path_from_env
 logger = logging.getLogger(__name__)
 worker_settings = WorkerSettings()
 num_workers = worker_settings.number_of_workers
@@ -121,18 +129,42 @@ async def process_components(
     for result in processing_results:
         if result.status == ScanProcessResult.successful:
             processed_count += 1
-        logger.info(f"Processed report {result.report_id}: {result.status.value}")
+        logger.info(f"Processed scan {result.scan_id}: {result.status.value}")
 
     logger.info(f"Successfully processed: {processed_count}/{batch_size} components")
     return processed_count, processing_results
 
 
 def parse_knative_event(event_data: dict) -> List[ScanRequest]:
+    """
+    Parses component data from a potential CloudEvent envelope or a raw payload.
+
+    This function is designed to work in two scenarios:
+    1. In a Knative environment, it expects a full CloudEvent JSON where the
+       actual component list/dict is inside the 'data' field.
+    2. For local testing, it can accept a raw JSON file containing only the
+       component list/dict directly.
+
+    It detects a CloudEvent by checking for the mandatory 'specversion' key.
+    """
     components = []
-    if "data" not in event_data:
-        logger.error(f"Invalid event structure: {event_data}")
-        sys.exit(1)
-    data = event_data["data"]
+
+    if "specversion" in event_data and "data" in event_data:
+        payload = event_data["data"]
+    else:
+        payload = event_data
+
+    if isinstance(payload, str):
+        try:
+            data = json.loads(payload)
+        except json.JSONDecodeError:
+            logger.critical(
+                f"Failed to decode JSON string in payload: {payload}", exc_info=True
+            )
+            sys.exit(1)
+    else:
+        data = payload
+
     if isinstance(data, list):
         for repo_data in data:
             if not isinstance(repo_data, dict):
@@ -140,24 +172,24 @@ def parse_knative_event(event_data: dict) -> List[ScanRequest]:
                     f"Skipping invalid repository data (not dict): {repo_data}"
                 )
                 continue
-            if "report_id" not in repo_data or "source_info" not in repo_data:
+            if "scan_id" not in repo_data or "source_info" not in repo_data:
                 logger.warning(
                     f"Skipping invalid repository data (missing fields): {repo_data}"
                 )
                 continue
             component = ScanRequest(
-                report_id=repo_data["report_id"], source_info=repo_data["source_info"]
+                scan_id=repo_data["scan_id"], source_info=repo_data["source_info"]
             )
             components.append(component)
-    elif isinstance(data, dict) and "report_id" in data and "source_info" in data:
+    elif isinstance(data, dict) and "scan_id" in data and "source_info" in data:
         component = ScanRequest(
-            report_id=data["report_id"], source_info=data["source_info"]
+            scan_id=data["scan_id"], source_info=data["source_info"]
         )
         components.append(component)
-
     else:
         raise ValueError(
-            f"Unrecognized event data format. Expected list or dict with report_id/source_info, got: {type(data)}"
+            "Unrecognized event data format. Expected a list of components or a single component dictionary. "
+            f"Got type: {type(data)}, content: {str(data)[:500]}..."
         )
 
     return components
@@ -178,17 +210,19 @@ def _initialize_process_executor(max_workers: int) -> ProcessPoolExecutor:
     return ProcessPoolExecutor(max_workers)
 
 
-def _read_knative_event_data(event_path: str) -> Dict[str, Any]:
+def _read_knative_event_data(event_path: Path) -> Dict[str, Any]:
     try:
-        if not os.path.exists(event_path):
-            logger.error(f"Event file not found at {event_path}")
+        if not event_path.is_file():
+            logger.error(f"Event path does not exist or is not a file: {event_path}")
             sys.exit(1)
 
         with open(event_path) as f:
             event_data = json.load(f)
             return event_data
-    except FileNotFoundError as e:
-        logger.critical(f"Critical error: {e}", exc_info=True)
+    except FileNotFoundError:
+        logger.critical(
+            f"Critical error: Event file not found at {event_path}", exc_info=True
+        )
         sys.exit(1)
     except json.JSONDecodeError as e:
         logger.critical(
@@ -234,7 +268,7 @@ def _report_final_results(
     if errors:
         logger.warning(f"{len(errors)} errors occurred during processing:")
         for r in errors:
-            logger.warning(f"- Report ID {r.report_id}: {r.details}")
+            logger.warning(f"- Scan ID {r.scan_id}: {r.details}")
         sys.exit(1)
     else:
         logger.info("All components processed successfully.")

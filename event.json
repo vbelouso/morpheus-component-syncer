@@ -6,7 +6,7 @@
   "datacontenttype": "application/json",
   "data": [
     {
-      "report_id": "report-001",
+      "scan_id": "report-001",
       "source_info": [
         {
           "type": "git",
@@ -27,7 +27,7 @@
       ]
     },
     {
-      "report_id": "report-002",
+      "scan_id": "report-002",
       "source_info": [
         {
           "type": "git",

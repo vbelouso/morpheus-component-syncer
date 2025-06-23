@@ -31,7 +31,7 @@ DEFAULT_BUCKET_NAME = "cloud-syncer"
 
 
 class GitSourceInfoExtended(BaseModel):
-    report_id: str
+    scan_id: str
     source_info: List[GitSourceInfo]
 
 
@@ -108,7 +108,7 @@ def collect_and_serialize_documents(
 
 
 def process_repository_payload(
-    report_id: str,
+    scan_id: str,
     raw_source_info_list: List[Dict[str, Any]],
     s3_config: S3Config,
 ) -> Dict[str, str]:
@@ -116,7 +116,7 @@ def process_repository_payload(
     local_logger = logging.getLogger(__name__)
 
     local_logger.debug(
-        f"Report ID {report_id} (PID {os.getpid()}): Processing {len(raw_source_info_list)} raw source info items."
+        f"Scan ID {scan_id} (PID {os.getpid()}): Processing {len(raw_source_info_list)} raw source info items."
     )
 
     try:
@@ -129,7 +129,7 @@ def process_repository_payload(
             backoff_factor=s3_config.backoff_factor,
         )
         local_logger.debug(
-            f"S3StorageClient initialized in PID {os.getpid()} for Report ID {report_id}"
+            f"S3StorageClient initialized in PID {os.getpid()} for Scan ID {scan_id}"
         )
     except Exception as e:
         local_logger.critical(
@@ -142,25 +142,25 @@ def process_repository_payload(
         }
 
     if not raw_source_info_list:
-        local_logger.info(f"Report ID {report_id}: No raw source info items provided.")
+        local_logger.info(f"Scan ID {scan_id}: No raw source info items provided.")
         return {"status": "successful", "message": "No source_info items provided."}
 
     try:
         typed_source_info = GitSourceInfoExtended(
-            report_id=report_id,
+            scan_id=scan_id,
             source_info=[
                 GitSourceInfo.model_validate(si) for si in raw_source_info_list
             ],
         )
     except Exception as e:
-        local_logger.error(f"[{report_id}] Validation failed: {e}", exc_info=True)
+        local_logger.error(f"[{scan_id}] Validation failed: {e}", exc_info=True)
         return {"status": "error", "message": f"Validation error: {str(e)}"}
 
     try:
         process_repository(typed_source_info, s3_client_local)
-        return {"status": "successful", "message": f"Processed {report_id}"}
+        return {"status": "successful", "message": f"Processed {scan_id}"}
     except Exception as e:
-        local_logger.critical(f"[{report_id}] Processing failed: {e}", exc_info=True)
+        local_logger.critical(f"[{scan_id}] Processing failed: {e}", exc_info=True)
         return {"status": "error", "message": f"Processing error: {str(e)}"}
     finally:
         pass
@@ -171,7 +171,7 @@ def process_repository(
 ):
     current_logger = logging.getLogger(__name__)
     current_logger.debug(
-        f"Orchestrating processing for report ID: {source_info_extended.report_id}"
+        f"Orchestrating processing for scan ID: {source_info_extended.scan_id}"
     )
     for source in source_info_extended.source_info:
         if source.source_type == "code":
