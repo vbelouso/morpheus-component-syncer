@@ -1,6 +1,8 @@
 import logging
 import os
 import pickle
+import re
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, List
@@ -40,31 +42,56 @@ def get_repo_s3_prefix(repo_url: str, ref: str) -> str:
     return f"{safe_repo}/{ref}/"
 
 
+def is_full_sha1(s: str) -> bool:
+    sha1_regex = r"^[0-9a-fA-F]{40}$"
+    return len(s) == 40 and bool(re.match(sha1_regex, s, re.IGNORECASE))
+
 def resolve_remote_repo_sha(repo_url: str, ref_name: str) -> str | None:
     current_logger = logging.getLogger(__name__)
-    try:
-        g = git.Git()
-        # Is it correct?
-        # Should it be remote_output = g.ls_remote(repo_url, f"refs/tags/{ref_name}^{{}}")
-        remote_output = g.ls_remote(repo_url, ref_name)
-        if remote_output:
-            commit_sha = remote_output.split("\t")[0]
-            return commit_sha
-        else:
-            current_logger.warning(
-                f"Reference '{ref_name}' not found or no output from ls-remote for '{repo_url}'."
-            )
+
+    if is_full_sha1(ref_name):
+        # TODO. Switch to debug
+        current_logger.info(f"'{ref_name}' is a full SHA. Validating its existence via fetch...")
+        temp_dir = tempfile.mkdtemp()
+        try:
+            repo = git.Repo.init(temp_dir, bare=True)
+            origin = repo.create_remote("origin", repo_url)
+            origin.fetch(ref_name, depth=1)
+            current_logger.info(f"Validation successful: SHA '{ref_name}' exists on remote.")
+            return ref_name
+        except git.exc.GitCommandError:
+            current_logger.error(f"Validation failed: Commit SHA '{ref_name}' not found on '{repo_url}'.")
             return None
-    except git.exc.GitCommandError as e:
-        current_logger.error(
-            f"Git command error while getting remote SHA for '{repo_url}' ref '{ref_name}': {e}"
-        )
-        return None
-    except Exception as e:
-        current_logger.error(
-            f"An unexpected error occurred while getting remote SHA: {e}"
-        )
-        return None
+        except Exception as e:
+            current_logger.error(f"Unexpected error during SHA validation via fetch: {e}")
+            return None
+        finally:
+            shutil.rmtree(temp_dir)
+    else:
+        current_logger.info(f"'{ref_name}' is a name. Resolving via ls-remote...")
+        g = git.Git()
+        try:
+            # Is it correct?
+            # Should it be remote_output = g.ls_remote(repo_url, f"refs/tags/{ref_name}^{{}}")
+            remote_output = g.ls_remote(repo_url, ref_name)
+            if not remote_output:
+                current_logger.warning(f"Could not find a reference named '{ref_name}' on the remote repository.")
+                return None
+            
+            lines = remote_output.strip().split('\n')
+            if len(lines) > 1:
+                current_logger.error(f"Reference '{ref_name}' is ambiguous and matches multiple objects.")
+                return None
+
+            commit_sha = lines[0].split('\t')[0]
+            current_logger.info(f"Successfully resolved '{ref_name}' to '{commit_sha}'.")
+            return commit_sha
+        except git.exc.GitCommandError as e:
+            current_logger.error(f"Git command error while resolving '{ref_name}': {e.stderr}")
+            return None
+        except Exception as e:
+            current_logger.error(f"Unexpected error during ls-remote: {e}")
+            return None
 
 
 def build_cache_filename(repo_url: str, repo_ref: str) -> str:
@@ -188,8 +215,7 @@ def process_code_source(source: GitSourceInfo, s3_client: S3StorageClient):
     current_logger.info(f"Processing code source: {source.git_repo}@{source.ref}")
     commit_sha = resolve_remote_repo_sha(source.git_repo, source.ref)
     if not commit_sha:
-        current_logger.error(f"Can't resolve SHA for {source.git_repo}@{source.ref}")
-        return
+        raise ValueError(f"Can't resolve SHA for {source.git_repo}@{source.ref}")
 
     if is_repo_synced(s3_client, source, commit_sha):
         current_logger.info(
@@ -204,10 +230,7 @@ def process_code_source(source: GitSourceInfo, s3_client: S3StorageClient):
         work_dir = Path(temp_dir)
         result = collect_and_serialize_documents(source, work_dir)
         if not result:
-            current_logger.error(
-                f"Failed to collect documents for {source.git_repo}. Aborting sync."
-            )
-            return
+            raise RuntimeError(f"Failed to collect documents for {source.git_repo}. Aborting sync.")
         repo_path, pickle_file_name = result
         s3_prefix = get_repo_s3_prefix(source.git_repo, source.ref)
         try:
@@ -241,6 +264,7 @@ def process_code_source(source: GitSourceInfo, s3_client: S3StorageClient):
             current_logger.error(
                 f"Failed to apply metadata to pickle file: {e}", exc_info=True
             )
+            raise RuntimeError("S3 upload_file with metadata failed") from e
 
 
 def is_repo_synced(s3_client: S3StorageClient, source: GitSourceInfo, sha: str) -> bool:
