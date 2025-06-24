@@ -27,6 +27,9 @@ class DummyEmbedding:
     def __str__(self):
         return "DummyEmbedding"
 
+class RepoProcessorError(Exception):
+    """Custom exception for repository processing failures."""
+    pass
 
 SHA_COMMIT_META_KEY = "x-amz-meta-commit-sha"
 DEFAULT_BUCKET_NAME = "cloud-syncer"
@@ -50,8 +53,7 @@ def resolve_remote_repo_sha(repo_url: str, ref_name: str) -> str | None:
     current_logger = logging.getLogger(__name__)
 
     if is_full_sha1(ref_name):
-        # TODO. Switch to debug
-        current_logger.info(f"'{ref_name}' is a full SHA. Validating its existence via fetch...")
+        current_logger.debug(f"Ref '{ref_name}' is a full SHA. Validating existence...")
         temp_dir = tempfile.mkdtemp()
         try:
             repo = git.Repo.init(temp_dir, bare=True)
@@ -60,7 +62,7 @@ def resolve_remote_repo_sha(repo_url: str, ref_name: str) -> str | None:
             current_logger.info(f"Validation successful: SHA '{ref_name}' exists on remote.")
             return ref_name
         except git.exc.GitCommandError:
-            current_logger.error(f"Validation failed: Commit SHA '{ref_name}' not found on '{repo_url}'.")
+            current_logger.error(f"Failed to validate SHA '{ref_name}': not found on remote.")
             return None
         except Exception as e:
             current_logger.error(f"Unexpected error during SHA validation via fetch: {e}")
@@ -68,14 +70,14 @@ def resolve_remote_repo_sha(repo_url: str, ref_name: str) -> str | None:
         finally:
             shutil.rmtree(temp_dir)
     else:
-        current_logger.info(f"'{ref_name}' is a name. Resolving via ls-remote...")
+        current_logger.debug(f"Ref '{ref_name}' is a name. Resolving via ls-remote...")
         g = git.Git()
         try:
             # Is it correct?
             # Should it be remote_output = g.ls_remote(repo_url, f"refs/tags/{ref_name}^{{}}")
             remote_output = g.ls_remote(repo_url, ref_name)
             if not remote_output:
-                current_logger.warning(f"Could not find a reference named '{ref_name}' on the remote repository.")
+                current_logger.warning(f"Failed to find ref '{ref_name}' on remote repository.")
                 return None
             
             lines = remote_output.strip().split('\n')
@@ -84,7 +86,7 @@ def resolve_remote_repo_sha(repo_url: str, ref_name: str) -> str | None:
                 return None
 
             commit_sha = lines[0].split('\t')[0]
-            current_logger.info(f"Successfully resolved '{ref_name}' to '{commit_sha}'.")
+            current_logger.info(f"Resolved ref '{ref_name}' to commit '{commit_sha}'.")
             return commit_sha
         except git.exc.GitCommandError as e:
             current_logger.error(f"Git command error while resolving '{ref_name}': {e.stderr}")
@@ -128,7 +130,7 @@ def collect_and_serialize_documents(
         return repo_path, pickle_file_name
     except Exception as e:
         current_logger.error(
-            f"Error in processing documents for {source_info.git_repo}: {e}",
+            f"Failed to process documents for  {source_info.git_repo}: {e}",
             exc_info=True,
         )
         return None
@@ -186,9 +188,12 @@ def process_repository_payload(
     try:
         process_repository(typed_source_info, s3_client_local)
         return {"status": "successful", "message": f"Processed {scan_id}"}
-    except Exception as e:
-        local_logger.critical(f"[{scan_id}] Processing failed: {e}", exc_info=True)
-        return {"status": "error", "message": f"Processing error: {str(e)}"}
+    except RepoProcessorError as e:
+        local_logger.error(f"[{scan_id}] Processing failed: {e}")
+        return {"status": "error", "message": str(e)}
+    except Exception:
+        local_logger.exception(f"[{scan_id}] An unexpected critical error occurred.")
+        return {"status": "error", "message": "An unexpected critical error occurred."}
     finally:
         pass
 
@@ -197,8 +202,9 @@ def process_repository(
     source_info_extended: GitSourceInfoExtended, s3_client: S3StorageClient
 ):
     current_logger = logging.getLogger(__name__)
+    scan_id = source_info_extended.scan_id
     current_logger.debug(
-        f"Orchestrating processing for scan ID: {source_info_extended.scan_id}"
+        f"Orchestrating processing for scan ID: {scan_id}"
     )
     for source in source_info_extended.source_info:
         if source.source_type == "code":
@@ -215,7 +221,7 @@ def process_code_source(source: GitSourceInfo, s3_client: S3StorageClient):
     current_logger.info(f"Processing code source: {source.git_repo}@{source.ref}")
     commit_sha = resolve_remote_repo_sha(source.git_repo, source.ref)
     if not commit_sha:
-        raise ValueError(f"Can't resolve SHA for {source.git_repo}@{source.ref}")
+        raise RepoProcessorError(f"Failed to resolve ref for {source.git_repo}@{source.ref}")
 
     if is_repo_synced(s3_client, source, commit_sha):
         current_logger.info(
@@ -224,18 +230,18 @@ def process_code_source(source: GitSourceInfo, s3_client: S3StorageClient):
         return
 
     with tempfile.TemporaryDirectory() as temp_dir:
-        current_logger.info(
+        current_logger.debug(
             f"Created temporary directory for git operations: {temp_dir}"
         )
         work_dir = Path(temp_dir)
         result = collect_and_serialize_documents(source, work_dir)
         if not result:
-            raise RuntimeError(f"Failed to collect documents for {source.git_repo}. Aborting sync.")
+            raise RepoProcessorError(f"Failed to collect documents for {source.git_repo}.")
         repo_path, pickle_file_name = result
         s3_prefix = get_repo_s3_prefix(source.git_repo, source.ref)
         try:
             current_logger.info(
-                f"Step 1: Performing generic sync for {repo_path} to {s3_prefix}"
+                f"Syncing directory {repo_path} to {s3_prefix}"
             )
             s3_client.sync_directory(
                 bucket=DEFAULT_BUCKET_NAME,
@@ -243,11 +249,10 @@ def process_code_source(source: GitSourceInfo, s3_client: S3StorageClient):
                 s3_prefix=s3_prefix,
             )
         except Exception as e:
-            current_logger.error(f"Generic directory sync failed: {e}", exc_info=True)
-            return
+            raise RepoProcessorError("Failed to sync directory to S3") from e
         try:
             current_logger.info(
-                f"Step 2: Applying specific metadata to {pickle_file_name}"
+                f"Uploading and applying metadata for {pickle_file_name}"
             )
             pickle_file_path = repo_path / pickle_file_name
             pickle_s3_key = f"{s3_prefix.rstrip('/')}/{pickle_file_name}"
@@ -259,12 +264,9 @@ def process_code_source(source: GitSourceInfo, s3_client: S3StorageClient):
                 file_path=pickle_file_path,
                 metadata=metadata,
             )
-            current_logger.info(f"Successfully applied metadata to {pickle_s3_key}")
+            current_logger.debug(f"Successfully uploaded {pickle_s3_key}")
         except Exception as e:
-            current_logger.error(
-                f"Failed to apply metadata to pickle file: {e}", exc_info=True
-            )
-            raise RuntimeError("S3 upload_file with metadata failed") from e
+            raise RepoProcessorError("Failed to upload file and apply metadata") from e
 
 
 def is_repo_synced(s3_client: S3StorageClient, source: GitSourceInfo, sha: str) -> bool:

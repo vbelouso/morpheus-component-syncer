@@ -1,27 +1,49 @@
 {
   "specversion": "1.0",
-  "id": "a8cfdd95-23ce-4a91-9bca-8cf416ec115b",
+  "id": "a5a2fef6-2945-4671-88e4-5ae99d8e17b8",
   "source": "agent.morpheus.client",
   "type": "component.analysis",
   "datacontenttype": "application/json",
   "data": [
     {
-      "scan_id": "report-001",
+      "scan_id": "991c24ba500d62f194c75a7eb3719807",
       "source_info": [
         {
           "type": "git",
           "source_type": "code",
-          "git_repo": "https://github.com/nv-morpheus/Morpheus.git",
-          "ref": "v24.03.02",
-          "include": ["**/*.cpp", "**/*.cu", "**/*.cuh", "**/*.h", "**/*.hpp", "**/*.ipynb", "**/*Dockerfile"],
-          "exclude": ["tests/**/*"]
+          "git_repo": "https://github.com/openshift/operator-framework-olm",
+          "ref": "d718c4c564975f3d4fac468987c4424691201790",
+          "include": [
+            "**/*.go",
+            "Dockerfile*",
+            "docker-compose.yml",
+            "*.dockerfile",
+            "*.dockerignore",
+            "docker-compose.*.yml",
+            "*.sh",
+            "scripts/**/*",
+            "*.env",
+            "*.yaml",
+            "*.yml",
+            "*.json",
+            "config/**/*",
+            "conf.d/**/*"
+          ],
+          "exclude": [
+            "go.mod",
+            "go.sum",
+            "**/*test*.go"
+          ]
         },
         {
           "type": "git",
           "source_type": "doc",
-          "git_repo": "https://github.com/nv-morpheus/Morpheus.git",
-          "ref": "v24.03.02",
-          "include": ["**/*.md", "docs/**/*.rst"],
+          "git_repo": "https://github.com/openshift/operator-framework-olm",
+          "ref": "d718c4c564975f3d4fac468987c4424691201790",
+          "include": [
+            "**/*.md",
+            "docs/**/*.rst"
+          ],
           "exclude": []
         }
       ]

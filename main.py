@@ -106,15 +106,13 @@ def calculate_batch_info(total_tasks: int) -> Tuple[int, int]:
 async def process_components(
     components: List[ScanRequest], worker: Worker
 ) -> Tuple[int, List[ComponentProcessResult]]:
-    total_tasks = len(components)
-    logger.info(
-        f"Starting analysis for the incoming request. Total tasks: {total_tasks}"
-    )
-    batch_size, offset = calculate_batch_info(total_tasks)
-    logger.info(f"Batch size: {batch_size}, offset: {offset}")
+    total_components = len(components)
+    logger.info(f"Received request with {total_components} component(s) to process.")
+    batch_size, offset = calculate_batch_info(total_components)
+    logger.info(f"Pod {pod_index + 1}/{num_workers}: Starting batch of {batch_size} component(s) (offset: {offset}).")
     # TODO, rview
     if batch_size == 0:
-        logger.info(f"Pod {pod_index + 1} finished (no components assigned).")
+        logger.info(f"Pod {pod_index + 1} has no components assigned in its batch. Exiting.")
         return 0, []
 
     assigned_components = components[offset : offset + batch_size]
@@ -124,14 +122,13 @@ async def process_components(
     processing_results: List[ComponentProcessResult] = await asyncio.gather(
         *tasks, return_exceptions=False
     )
-
     processed_count = 0
     for result in processing_results:
         if result.status == ScanProcessResult.successful:
             processed_count += 1
-        logger.info(f"Processed scan {result.scan_id}: {result.status.value}")
-
-    logger.info(f"Successfully processed: {processed_count}/{batch_size} components")
+        log_level = logging.INFO if result.status == ScanProcessResult.successful else logging.ERROR
+        logger.log(log_level, f"Finished processing component [{result.scan_id}]: {result.status.value}")
+    
     return processed_count, processing_results
 
 
@@ -258,20 +255,22 @@ def _parse_components_from_event(event_data: Dict[str, Any]) -> List[ScanRequest
 
 
 def _report_final_results(
-    processed_count: int, total_components: int, results: List[ComponentProcessResult]
+    processed_count: int, total_assigned: int, results: List[ComponentProcessResult]
 ):
+    failed_count = total_assigned - processed_count
     logger.info(
-        f"Pod {pod_index + 1} completed processing: {processed_count} successful out of {total_components} total tasks."
+        f"Pod {pod_index + 1} batch complete. Results: {processed_count} successful, {failed_count} failed."
     )
 
-    errors = [r for r in results if r.status == ScanProcessResult.error]
-    if errors:
-        logger.warning(f"{len(errors)} errors occurred during processing:")
+    if failed_count > 0:
+        logger.warning(f"Listing {failed_count} component failure(s):")
+        errors = [r for r in results if r.status == ScanProcessResult.error]
         for r in errors:
-            logger.warning(f"- Scan ID {r.scan_id}: {r.details}")
+            error_msg = r.details.get('message', 'Unknown error')
+            logger.warning(f"Component [{r.scan_id}]: {error_msg}")
         sys.exit(1)
     else:
-        logger.info("All components processed successfully.")
+        logger.info("All assigned components processed successfully.")
 
 
 async def main():
