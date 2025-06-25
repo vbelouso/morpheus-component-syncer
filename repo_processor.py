@@ -14,12 +14,11 @@ from agent_morpheus_common_lib.data_models.input import (
 from agent_morpheus_common_lib.embedding.document_embedding import DocumentEmbedding
 from dotenv import load_dotenv
 from minio.error import S3Error
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from logger import setup_logging
 from s3_storage_client import S3Config, S3StorageClient
 
-# TODO. Remove?
 load_dotenv()
 
 
@@ -27,9 +26,10 @@ class DummyEmbedding:
     def __str__(self):
         return "DummyEmbedding"
 
+
 class RepoProcessorError(Exception):
-    """Custom exception for repository processing failures."""
     pass
+
 
 SHA_COMMIT_META_KEY = "x-amz-meta-commit-sha"
 DEFAULT_BUCKET_NAME = "cloud-syncer"
@@ -49,6 +49,7 @@ def is_full_sha1(s: str) -> bool:
     sha1_regex = r"^[0-9a-fA-F]{40}$"
     return len(s) == 40 and bool(re.match(sha1_regex, s, re.IGNORECASE))
 
+
 def resolve_remote_repo_sha(repo_url: str, ref_name: str) -> str | None:
     current_logger = logging.getLogger(__name__)
 
@@ -59,14 +60,24 @@ def resolve_remote_repo_sha(repo_url: str, ref_name: str) -> str | None:
             repo = git.Repo.init(temp_dir, bare=True)
             origin = repo.create_remote("origin", repo_url)
             origin.fetch(ref_name, depth=1)
-            current_logger.info(f"Validation successful: SHA '{ref_name}' exists on remote.")
+            current_logger.info(
+                f"Validation successful: SHA '{ref_name}' exists on remote."
+            )
             return ref_name
-        except git.exc.GitCommandError:
-            current_logger.error(f"Failed to validate SHA '{ref_name}': not found on remote.")
-            return None
+        except git.exc.GitCommandError as e:
+            current_logger.error(
+                f"Failed to validate SHA '{ref_name}': not found on remote."
+            )
+            raise RepoProcessorError(
+                f"Failed to validate SHA '{ref_name}': not found on remote."
+            ) from e
         except Exception as e:
-            current_logger.error(f"Unexpected error during SHA validation via fetch: {e}")
-            return None
+            current_logger.error(
+                f"Unexpected error during SHA validation via fetch: {e}"
+            )
+            raise RepoProcessorError(
+                "Unexpected error during SHA validation via fetch"
+            ) from e
         finally:
             shutil.rmtree(temp_dir)
     else:
@@ -77,23 +88,32 @@ def resolve_remote_repo_sha(repo_url: str, ref_name: str) -> str | None:
             # Should it be remote_output = g.ls_remote(repo_url, f"refs/tags/{ref_name}^{{}}")
             remote_output = g.ls_remote(repo_url, ref_name)
             if not remote_output:
-                current_logger.warning(f"Failed to find ref '{ref_name}' on remote repository.")
-                return None
-            
-            lines = remote_output.strip().split('\n')
-            if len(lines) > 1:
-                current_logger.error(f"Reference '{ref_name}' is ambiguous and matches multiple objects.")
+                current_logger.warning(
+                    f"Failed to find ref '{ref_name}' on remote repository."
+                )
                 return None
 
-            commit_sha = lines[0].split('\t')[0]
+            lines = remote_output.strip().split("\n")
+            if len(lines) > 1:
+                current_logger.error(
+                    f"Reference '{ref_name}' is ambiguous and matches multiple objects."
+                )
+                # TODO. Maybe is better return raise RepoProcessorError(msg)
+                return None
+
+            commit_sha = lines[0].split("\t")[0]
             current_logger.info(f"Resolved ref '{ref_name}' to commit '{commit_sha}'.")
             return commit_sha
         except git.exc.GitCommandError as e:
-            current_logger.error(f"Git command error while resolving '{ref_name}': {e.stderr}")
-            return None
+            current_logger.error(
+                f"Git command error while resolving '{ref_name}': {e.stderr}"
+            )
+            raise RepoProcessorError(
+                f"Git command error while resolving '{ref_name}'"
+            ) from e
         except Exception as e:
             current_logger.error(f"Unexpected error during ls-remote: {e}")
-            return None
+            raise RepoProcessorError("Unexpected error during ls-remote") from e
 
 
 def build_cache_filename(repo_url: str, repo_ref: str) -> str:
@@ -116,7 +136,9 @@ def collect_and_serialize_documents(
             current_logger.warning(
                 f"No documents collected for {source_info.git_repo}@{source_info.ref}"
             )
-            return None
+            raise RepoProcessorError(
+                f"No documents collected for {source_info.git_repo}@{source_info.ref}"
+            )
         repo_path = embedder.get_repo_path(source_info)
         pickle_file_name = build_cache_filename(source_info.git_repo, source_info.ref)
         pickle_path = repo_path / pickle_file_name
@@ -133,7 +155,9 @@ def collect_and_serialize_documents(
             f"Failed to process documents for  {source_info.git_repo}: {e}",
             exc_info=True,
         )
-        return None
+        raise RepoProcessorError(
+            f"Failed to process documents for {source_info.git_repo}"
+        ) from e
 
 
 def process_repository_payload(
@@ -143,9 +167,10 @@ def process_repository_payload(
 ) -> Dict[str, str]:
     setup_logging()
     local_logger = logging.getLogger(__name__)
+    pid = os.getpid()
 
     local_logger.debug(
-        f"Scan ID {scan_id} (PID {os.getpid()}): Processing {len(raw_source_info_list)} raw source info items."
+        f"Scan ID {scan_id} (PID {pid}): Processing {len(raw_source_info_list)} raw source info items."
     )
 
     try:
@@ -161,14 +186,9 @@ def process_repository_payload(
             f"S3StorageClient initialized in PID {os.getpid()} for Scan ID {scan_id}"
         )
     except Exception as e:
-        local_logger.critical(
-            f"Failed to initialize S3StorageClient in process {os.getpid()}: {e}",
-            exc_info=True,
-        )
-        return {
-            "status": "error",
-            "message": f"S3 client initialization failed in process: {str(e)}",
-        }
+        raise RepoProcessorError(
+            f"S3 client initialization failed in process: {str(e)}"
+        ) from e
 
     if not raw_source_info_list:
         local_logger.info(f"Scan ID {scan_id}: No raw source info items provided.")
@@ -181,21 +201,12 @@ def process_repository_payload(
                 GitSourceInfo.model_validate(si) for si in raw_source_info_list
             ],
         )
-    except Exception as e:
-        local_logger.error(f"[{scan_id}] Validation failed: {e}", exc_info=True)
-        return {"status": "error", "message": f"Validation error: {str(e)}"}
+    except ValidationError as e:
+        raise RepoProcessorError(f"[{scan_id}] Validation failed: {e}") from e
 
-    try:
-        process_repository(typed_source_info, s3_client_local)
-        return {"status": "successful", "message": f"Processed {scan_id}"}
-    except RepoProcessorError as e:
-        local_logger.error(f"[{scan_id}] Processing failed: {e}")
-        return {"status": "error", "message": str(e)}
-    except Exception:
-        local_logger.exception(f"[{scan_id}] An unexpected critical error occurred.")
-        return {"status": "error", "message": "An unexpected critical error occurred."}
-    finally:
-        pass
+    process_repository(typed_source_info, s3_client_local)
+
+    return {"status": "successful", "message": f"Processed {scan_id}"}
 
 
 def process_repository(
@@ -203,9 +214,7 @@ def process_repository(
 ):
     current_logger = logging.getLogger(__name__)
     scan_id = source_info_extended.scan_id
-    current_logger.debug(
-        f"Orchestrating processing for scan ID: {scan_id}"
-    )
+    current_logger.debug(f"Orchestrating processing for scan ID: {scan_id}")
     for source in source_info_extended.source_info:
         if source.source_type == "code":
             process_code_source(source, s3_client)
@@ -221,7 +230,9 @@ def process_code_source(source: GitSourceInfo, s3_client: S3StorageClient):
     current_logger.info(f"Processing code source: {source.git_repo}@{source.ref}")
     commit_sha = resolve_remote_repo_sha(source.git_repo, source.ref)
     if not commit_sha:
-        raise RepoProcessorError(f"Failed to resolve ref for {source.git_repo}@{source.ref}")
+        raise RepoProcessorError(
+            f"Failed to resolve ref for {source.git_repo}@{source.ref}"
+        )
 
     if is_repo_synced(s3_client, source, commit_sha):
         current_logger.info(
@@ -236,13 +247,13 @@ def process_code_source(source: GitSourceInfo, s3_client: S3StorageClient):
         work_dir = Path(temp_dir)
         result = collect_and_serialize_documents(source, work_dir)
         if not result:
-            raise RepoProcessorError(f"Failed to collect documents for {source.git_repo}.")
+            raise RepoProcessorError(
+                f"Failed to collect documents for {source.git_repo}."
+            )
         repo_path, pickle_file_name = result
         s3_prefix = get_repo_s3_prefix(source.git_repo, source.ref)
         try:
-            current_logger.info(
-                f"Syncing directory {repo_path} to {s3_prefix}"
-            )
+            current_logger.info(f"Syncing directory {repo_path} to {s3_prefix}")
             s3_client.sync_directory(
                 bucket=DEFAULT_BUCKET_NAME,
                 local_path=repo_path,

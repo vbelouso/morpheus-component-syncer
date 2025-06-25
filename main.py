@@ -23,50 +23,6 @@ from s3_storage_client import S3Config
 
 load_dotenv()
 
-
-class Worker:
-    def __init__(self, s3_config: S3Config, process_executor: ProcessPoolExecutor):
-        self.s3_config = s3_config
-        self.process_executor = process_executor
-
-    async def process_single_component(
-        self, component: ScanRequest
-    ) -> ComponentProcessResult:
-        try:
-            loop = asyncio.get_event_loop()
-            result = await loop.run_in_executor(
-                self.process_executor,
-                process_repository_payload,
-                component.scan_id,
-                component.source_info,
-                self.s3_config,
-            )
-            if result.get("status") == ScanProcessResult.successful.value:
-                status = ScanProcessResult.successful
-                details = (
-                    {"message": result.get("message")}
-                    if result.get("message")
-                    else None
-                )
-            else:
-                status = ScanProcessResult.error
-                details = {
-                    "message": result.get(
-                        "message", "Processing failed in repo_processor"
-                    )
-                }
-            return ComponentProcessResult(
-                scan_id=component.scan_id, status=status, details=details
-            )
-        except Exception as e:
-            logger.error(f"Error processing component: {e}", exc_info=True)
-            return ComponentProcessResult(
-                scan_id=component.scan_id,
-                status=ScanProcessResult.error,
-                details={"error": str(e), "type": type(e).__name__},
-            )
-
-
 # Resolve the full event file path
 # K_EVENT_PATH can be a directory (in pods) or a file.
 # If it's a directory, append the standard 'event' filename
@@ -76,237 +32,265 @@ if event_path_from_env.is_dir():
 else:
     K_EVENT_PATH = event_path_from_env
 
-logger = logging.getLogger(__name__)
-worker_settings = WorkerSettings()
-num_workers = worker_settings.number_of_workers
-pod_index = worker_settings.pod_index
+
+class JobExecutionError(Exception):
+    pass
 
 
-def calculate_batch_info(total_tasks: int) -> Tuple[int, int]:
-    if total_tasks < 0 or num_workers <= 0 or pod_index < 0 or pod_index >= num_workers:
-        logger.error(
-            f"Invalid input data for batch calculation: total_tasks={total_tasks}, "
-            f"num_workers={num_workers}, pod_index={pod_index}"
+class JobRunner:
+    def __init__(self, settings: WorkerSettings, event_path: Path):
+        self.settings = settings
+        self.event_path = event_path
+        self.logger = logging.getLogger(__name__)
+        self.s3_config = self._load_s3_config()
+        self.report_client = ReportClient.from_env()
+
+    def _load_s3_config(self) -> S3Config:
+        try:
+            s3_config = S3Config()
+            self.logger.debug("S3Config initialized successfully.")
+            return s3_config
+        except Exception as e:
+            self.logger.critical(f"Failed to initialize S3Config: {e}", exc_info=True)
+            raise
+
+    def _read_knative_event_data(self) -> Dict[str, Any]:
+        try:
+            with open(self.event_path) as f:
+                return json.load(f)
+        except FileNotFoundError:
+            self.logger.critical(f"Event file not found at path: {self.event_path}")
+            raise
+        except json.JSONDecodeError as e:
+            self.logger.critical(
+                f"Failed to parse JSON from event file {self.event_path}: {e}",
+                exc_info=True,
+            )
+            raise
+        except Exception as e:
+            self.logger.critical(
+                f"An unexpected error occurred while reading event file {self.event_path}: {e}",
+                exc_info=True,
+            )
+            raise
+
+    def _parse_knative_event(self, event_data: dict) -> List[ScanRequest]:
+        """
+        Parses component data from a potential CloudEvent envelope or a raw payload.
+
+        This function is designed to work in two scenarios:
+        1. In a Knative environment, it expects a full CloudEvent JSON where the
+        actual component list/dict is inside the 'data' field.
+        2. For local testing, it can accept a raw JSON file containing only the
+        component list/dict directly.
+
+        It detects a CloudEvent by checking for the mandatory 'specversion' key.
+        """
+        components = []
+
+        if "specversion" in event_data and "data" in event_data:
+            payload = event_data["data"]
+        else:
+            payload = event_data
+
+        if isinstance(payload, str):
+            try:
+                data = json.loads(payload)
+            except json.JSONDecodeError:
+                self.logger.critical(
+                    f"Failed to decode JSON string in payload: {payload}", exc_info=True
+                )
+                raise ValueError("Failed to decode JSON string in payload.")
+        else:
+            data = payload
+
+        if isinstance(data, list):
+            for repo_data in data:
+                if not isinstance(repo_data, dict):
+                    self.logger.warning(
+                        f"Skipping invalid repository data (not dict): {repo_data}"
+                    )
+                    continue
+                if "scan_id" not in repo_data or "source_info" not in repo_data:
+                    self.logger.warning(
+                        f"Skipping invalid repository data (missing fields): {repo_data}"
+                    )
+                    continue
+                component = ScanRequest(
+                    scan_id=repo_data["scan_id"], source_info=repo_data["source_info"]
+                )
+                components.append(component)
+        elif isinstance(data, dict) and "scan_id" in data and "source_info" in data:
+            component = ScanRequest(
+                scan_id=data["scan_id"], source_info=data["source_info"]
+            )
+            components.append(component)
+        else:
+            raise ValueError(
+                "Unrecognized event data format. Expected a list of components or a single component dictionary. "
+                f"Got type: {type(data)}, content: {str(data)[:500]}..."
+            )
+
+        return components
+
+    def _calculate_batch_info(self, total_tasks: int) -> Tuple[int, int]:
+        num_workers = self.settings.number_of_workers
+        pod_index = self.settings.pod_index
+
+        base_batch_size = total_tasks // num_workers
+        pods_with_extra = total_tasks % num_workers
+
+        if pod_index < pods_with_extra:
+            batch_size = base_batch_size + 1
+        else:
+            batch_size = base_batch_size
+
+        offset = (pod_index * base_batch_size) + min(pod_index, pods_with_extra)
+        return batch_size, offset
+
+    async def _process_components(
+        self, components: List[ScanRequest], process_executor: ProcessPoolExecutor
+    ) -> List[ComponentProcessResult]:
+        total_components = len(components)
+        self.logger.debug(
+            f"Received request with {total_components} component(s) to process."
         )
-        raise ValueError(
-            f"Invalid input data for batch calculation: total_tasks={total_tasks}, "
-            f"num_workers={num_workers}, pod_index={pod_index}"
+        batch_size, offset = self._calculate_batch_info(total_components)
+        self.logger.info(
+            f"Pod {self.settings.pod_index + 1}/{self.settings.number_of_workers}: "
+            f"Starting batch of {batch_size} component(s) (offset: {offset})."
         )
 
-    base_batch_size = total_tasks // num_workers
-    pods_with_extra = total_tasks % num_workers
+        if batch_size == 0:
+            self.logger.info(
+                f"Pod {self.settings.pod_index + 1} has no components assigned. Exiting."
+            )
+            return []
 
-    if pod_index < pods_with_extra:
-        batch_size = base_batch_size + 1
-    else:
-        batch_size = base_batch_size
-
-    offset = (pod_index * base_batch_size) + min(pod_index, pods_with_extra)
-    return batch_size, offset
-
-
-async def process_components(
-    components: List[ScanRequest], worker: Worker
-) -> Tuple[int, List[ComponentProcessResult]]:
-    total_components = len(components)
-    logger.info(f"Received request with {total_components} component(s) to process.")
-    batch_size, offset = calculate_batch_info(total_components)
-    logger.info(
-        f"Pod {pod_index + 1}/{num_workers}: Starting batch of {batch_size} component(s) (offset: {offset})."
-    )
-    # TODO, rview
-    if batch_size == 0:
-        logger.info(
-            f"Pod {pod_index + 1} has no components assigned in its batch. Exiting."
+        assigned_components = components[offset : offset + batch_size]
+        worker = Worker(self.s3_config, process_executor)
+        tasks = [
+            worker.process_single_component(component)
+            for component in assigned_components
+        ]
+        processing_results: List[ComponentProcessResult] = await asyncio.gather(
+            *tasks, return_exceptions=False
         )
-        return 0, []
 
-    assigned_components = components[offset : offset + batch_size]
-    tasks = [
-        worker.process_single_component(component) for component in assigned_components
-    ]
-    processing_results: List[ComponentProcessResult] = await asyncio.gather(
-        *tasks, return_exceptions=False
-    )
-    processed_count = 0
-    for result in processing_results:
-        if result.status == ScanProcessResult.successful:
-            processed_count += 1
+        return processing_results
+
+    def _report_final_results(
+        self, results: List[ComponentProcessResult], batch_size: int
+    ):
+        processed_count = sum(
+            1 for r in results if r.status == ScanProcessResult.successful
+        )
+        failed_count = batch_size - processed_count
+        self.logger.info(
+            f"Pod {self.settings.pod_index + 1} batch complete. "
+            f"Results: {processed_count} successful, {failed_count} failed."
+        )
+
+        if failed_count > 0:
+            self.logger.warning(f"Listing {failed_count} component failure(s):")
+            errors = [r for r in results if r.status == ScanProcessResult.error]
+            for r in errors:
+                error_msg = (
+                    r.details.get("message", "Unknown error")
+                    if r.details
+                    else "Unknown error"
+                )
+                self.logger.warning(f"Component [{r.scan_id}]: {error_msg}")
+            raise JobExecutionError(f"{failed_count} component(s) failed to process.")
+        else:
+            self.logger.info("All assigned components processed successfully.")
+
+    async def run(self):
+        event_data = self._read_knative_event_data()
+
+        components = self._parse_knative_event(event_data)
+        self.logger.info(f"Parsed {len(components)} component(s) from event.")
+        if not components:
+            self.logger.warning(
+                "No valid components parsed from the event. Exiting successfully."
+            )
+            return
+
+        max_process_workers = os.cpu_count() or 1
+        batch_size, _ = self._calculate_batch_info(len(components))
+        results = []
+
+        with ProcessPoolExecutor(max_process_workers) as executor:
+            processing_start_time = time.perf_counter()
+            results = await self._process_components(components, executor)
+            processing_end_time = time.perf_counter()
+            self.logger.info(
+                f"Total processing time for components: {processing_end_time - processing_start_time:.2f} seconds."
+            )
+
+        self.report_client.submit_reports(results)
+        self._report_final_results(results, batch_size)
+
+
+class Worker:
+    def __init__(self, s3_config: S3Config, process_executor: ProcessPoolExecutor):
+        self.s3_config = s3_config
+        self.process_executor = process_executor
+        self.logger = logging.getLogger(__name__)
+
+    async def process_single_component(
+        self, component: ScanRequest
+    ) -> ComponentProcessResult:
+        try:
+            loop = asyncio.get_event_loop()
+            result_payload = await loop.run_in_executor(
+                self.process_executor,
+                process_repository_payload,
+                component.scan_id,
+                component.source_info,
+                self.s3_config,
+            )
+            result = ComponentProcessResult(
+                scan_id=component.scan_id,
+                status=ScanProcessResult.successful,
+                details={"message": result_payload.get("message", "Success")},
+            )
+        except Exception as e:
+            self.logger.error(
+                f"Error processing component {component.scan_id}: {e}", exc_info=True
+            )
+            result = ComponentProcessResult(
+                scan_id=component.scan_id,
+                status=ScanProcessResult.error,
+                details={"message": str(e), "type": type(e).__name__},
+            )
+
         log_level = (
             logging.INFO
             if result.status == ScanProcessResult.successful
             else logging.ERROR
         )
-        logger.log(
+        self.logger.log(
             log_level,
             f"Finished processing component [{result.scan_id}]: {result.status.value}",
         )
-
-    return processed_count, processing_results
-
-
-def parse_knative_event(event_data: dict) -> List[ScanRequest]:
-    """
-    Parses component data from a potential CloudEvent envelope or a raw payload.
-
-    This function is designed to work in two scenarios:
-    1. In a Knative environment, it expects a full CloudEvent JSON where the
-       actual component list/dict is inside the 'data' field.
-    2. For local testing, it can accept a raw JSON file containing only the
-       component list/dict directly.
-
-    It detects a CloudEvent by checking for the mandatory 'specversion' key.
-    """
-    components = []
-
-    if "specversion" in event_data and "data" in event_data:
-        payload = event_data["data"]
-    else:
-        payload = event_data
-
-    if isinstance(payload, str):
-        try:
-            data = json.loads(payload)
-        except json.JSONDecodeError:
-            logger.critical(
-                f"Failed to decode JSON string in payload: {payload}", exc_info=True
-            )
-            sys.exit(1)
-    else:
-        data = payload
-
-    if isinstance(data, list):
-        for repo_data in data:
-            if not isinstance(repo_data, dict):
-                logger.warning(
-                    f"Skipping invalid repository data (not dict): {repo_data}"
-                )
-                continue
-            if "scan_id" not in repo_data or "source_info" not in repo_data:
-                logger.warning(
-                    f"Skipping invalid repository data (missing fields): {repo_data}"
-                )
-                continue
-            component = ScanRequest(
-                scan_id=repo_data["scan_id"], source_info=repo_data["source_info"]
-            )
-            components.append(component)
-    elif isinstance(data, dict) and "scan_id" in data and "source_info" in data:
-        component = ScanRequest(
-            scan_id=data["scan_id"], source_info=data["source_info"]
-        )
-        components.append(component)
-    else:
-        raise ValueError(
-            "Unrecognized event data format. Expected a list of components or a single component dictionary. "
-            f"Got type: {type(data)}, content: {str(data)[:500]}..."
-        )
-
-    return components
-
-
-def _load_s3_config() -> S3Config:
-    try:
-        s3_config = S3Config()
-        logger.debug("S3Config initialized successfully.")
-        return s3_config
-    except Exception as e:
-        logger.critical(f"Failed to initialize S3Config: {e}", exc_info=True)
-        sys.exit(1)
-
-
-def _initialize_process_executor(max_workers: int) -> ProcessPoolExecutor:
-    logger.debug(f"Initializing ProcessPoolExecutor with {max_workers} workers.")
-    return ProcessPoolExecutor(max_workers)
-
-
-def _read_knative_event_data(event_path: Path) -> Dict[str, Any]:
-    try:
-        if not event_path.is_file():
-            logger.error(f"Event path does not exist or is not a file: {event_path}")
-            sys.exit(1)
-
-        with open(event_path) as f:
-            event_data = json.load(f)
-            return event_data
-    except FileNotFoundError:
-        logger.critical(
-            f"Critical error: Event file not found at {event_path}", exc_info=True
-        )
-        sys.exit(1)
-    except json.JSONDecodeError as e:
-        logger.critical(
-            f"Failed to parse JSON from event file {event_path}: {e}", exc_info=True
-        )
-        sys.exit(1)
-    except Exception as e:
-        logger.critical(
-            f"An unexpected error occurred while reading event file {event_path}: {e}",
-            exc_info=True,
-        )
-        sys.exit(1)
-
-
-def _parse_components_from_event(event_data: Dict[str, Any]) -> List[ScanRequest]:
-    components: List[ScanRequest]
-    try:
-        components = parse_knative_event(event_data)
-        logger.info(f"Parsed {len(components)} component(s) from event.")
-        if not components:
-            logger.warning("No valid components parsed from the event. Exiting.")
-            sys.exit(0)
-        return components
-    except ValueError as e:
-        logger.critical(f"Failed to parse component(s) from event: {e}", exc_info=True)
-        sys.exit(1)
-    except Exception as e:
-        logger.critical(
-            f"An unexpected error occurred during component(s) parsing: {e}",
-            exc_info=True,
-        )
-        sys.exit(1)
-
-
-def _report_final_results(
-    processed_count: int, total_assigned: int, results: List[ComponentProcessResult]
-):
-    failed_count = total_assigned - processed_count
-    logger.info(
-        f"Pod {pod_index + 1} batch complete. Results: {processed_count} successful, {failed_count} failed."
-    )
-
-    if failed_count > 0:
-        logger.warning(f"Listing {failed_count} component failure(s):")
-        errors = [r for r in results if r.status == ScanProcessResult.error]
-        for r in errors:
-            error_msg = r.details.get("message", "Unknown error")
-            logger.warning(f"Component [{r.scan_id}]: {error_msg}")
-        sys.exit(1)
-    else:
-        logger.info("All assigned components processed successfully.")
+        return result
 
 
 async def main():
-    report_client = ReportClient.from_env()
-    s3_config = _load_s3_config()
-
-    max_process_workers = os.cpu_count() if os.cpu_count() else 1
-
-    with _initialize_process_executor(max_process_workers) as process_executor:
-        worker = Worker(s3_config, process_executor)
-        event_data = _read_knative_event_data(K_EVENT_PATH)
-        components = _parse_components_from_event(event_data)
-        processing_start_time = time.perf_counter()
-        processed_count, results = await process_components(components, worker)
-        processing_end_time = time.perf_counter()
-        logger.info(
-            f"Total processing time for components: {processing_end_time - processing_start_time:.2f} seconds."
-        )
-
-        _report_final_results(processed_count, len(components), results)
-        report_client.submit_reports(results)
+    try:
+        worker_settings = WorkerSettings()
+        setup_logging(worker_settings.log_level)
+        runner = JobRunner(settings=worker_settings, event_path=K_EVENT_PATH)
+        await runner.run()
+        logging.info("Job completed successfully.")
+    except (ValueError, FileNotFoundError, JobExecutionError) as e:
+        logging.critical(f"Job failed: {e}", exc_info=False)
+        sys.exit(1)
+    except Exception as e:
+        logging.critical(f"Job failed with an unexpected error: {e}", exc_info=True)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
-    setup_logging(worker_settings.log_level)
     asyncio.run(main())
