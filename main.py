@@ -18,6 +18,7 @@ from models import (
     WorkerSettings,
 )
 from repo_processor import process_repository_payload
+from report_client import ReportClient
 from s3_storage_client import S3Config
 
 load_dotenv()
@@ -74,6 +75,7 @@ if event_path_from_env.is_dir():
     K_EVENT_PATH = event_path_from_env / "event"
 else:
     K_EVENT_PATH = event_path_from_env
+
 logger = logging.getLogger(__name__)
 worker_settings = WorkerSettings()
 num_workers = worker_settings.number_of_workers
@@ -109,10 +111,14 @@ async def process_components(
     total_components = len(components)
     logger.info(f"Received request with {total_components} component(s) to process.")
     batch_size, offset = calculate_batch_info(total_components)
-    logger.info(f"Pod {pod_index + 1}/{num_workers}: Starting batch of {batch_size} component(s) (offset: {offset}).")
+    logger.info(
+        f"Pod {pod_index + 1}/{num_workers}: Starting batch of {batch_size} component(s) (offset: {offset})."
+    )
     # TODO, rview
     if batch_size == 0:
-        logger.info(f"Pod {pod_index + 1} has no components assigned in its batch. Exiting.")
+        logger.info(
+            f"Pod {pod_index + 1} has no components assigned in its batch. Exiting."
+        )
         return 0, []
 
     assigned_components = components[offset : offset + batch_size]
@@ -126,9 +132,16 @@ async def process_components(
     for result in processing_results:
         if result.status == ScanProcessResult.successful:
             processed_count += 1
-        log_level = logging.INFO if result.status == ScanProcessResult.successful else logging.ERROR
-        logger.log(log_level, f"Finished processing component [{result.scan_id}]: {result.status.value}")
-    
+        log_level = (
+            logging.INFO
+            if result.status == ScanProcessResult.successful
+            else logging.ERROR
+        )
+        logger.log(
+            log_level,
+            f"Finished processing component [{result.scan_id}]: {result.status.value}",
+        )
+
     return processed_count, processing_results
 
 
@@ -266,7 +279,7 @@ def _report_final_results(
         logger.warning(f"Listing {failed_count} component failure(s):")
         errors = [r for r in results if r.status == ScanProcessResult.error]
         for r in errors:
-            error_msg = r.details.get('message', 'Unknown error')
+            error_msg = r.details.get("message", "Unknown error")
             logger.warning(f"Component [{r.scan_id}]: {error_msg}")
         sys.exit(1)
     else:
@@ -274,7 +287,9 @@ def _report_final_results(
 
 
 async def main():
+    report_client = ReportClient.from_env()
     s3_config = _load_s3_config()
+
     max_process_workers = os.cpu_count() if os.cpu_count() else 1
 
     with _initialize_process_executor(max_process_workers) as process_executor:
@@ -287,7 +302,9 @@ async def main():
         logger.info(
             f"Total processing time for components: {processing_end_time - processing_start_time:.2f} seconds."
         )
+
         _report_final_results(processed_count, len(components), results)
+        report_client.submit_reports(results)
 
 
 if __name__ == "__main__":
