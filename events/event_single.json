@@ -9,8 +9,7 @@
       "scan_id": "991c24ba500d62f194c75a7eb3719807",
       "source_info": [
         {
-          "type": "git",
-          "source_type": "code",
+          "type": "code",
           "git_repo": "https://github.com/openshift/operator-framework-olm",
           "ref": "d718c4c564975f3d4fac468987c4424691201790",
           "include": [
@@ -36,8 +35,7 @@
           ]
         },
         {
-          "type": "git",
-          "source_type": "doc",
+          "type": "doc",
           "git_repo": "https://github.com/openshift/operator-framework-olm",
           "ref": "d718c4c564975f3d4fac468987c4424691201790",
           "include": [

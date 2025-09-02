@@ -8,11 +8,11 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 import git
-from agent_morpheus_common_lib.data_models.input import (
-    GitSourceInfo,
-)
-from agent_morpheus_common_lib.embedding.document_embedding import DocumentEmbedding
 from dotenv import load_dotenv
+from exploit_iq_commons.data_models.input import (
+    SourceDocumentsInfo,
+)
+from exploit_iq_commons.embedding.document_embedding import DocumentEmbedding
 from minio.error import S3Error
 from pydantic import BaseModel, ValidationError
 
@@ -35,9 +35,9 @@ SHA_COMMIT_META_KEY = "x-amz-meta-commit-sha"
 DEFAULT_BUCKET_NAME = "cloud-syncer"
 
 
-class GitSourceInfoExtended(BaseModel):
+class SourceInfoExtended(BaseModel):
     scan_id: str
-    source_info: List[GitSourceInfo]
+    source_info: List[SourceDocumentsInfo]
 
 
 def get_repo_s3_prefix(repo_url: str, ref: str) -> str:
@@ -123,7 +123,7 @@ def build_cache_filename(repo_url: str, repo_ref: str) -> str:
 
 
 def collect_and_serialize_documents(
-    source_info: GitSourceInfo,
+    source_info: SourceDocumentsInfo,
     git_work_dir: Path,
 ) -> tuple[Path, str] | None:
     current_logger = logging.getLogger(__name__)
@@ -195,10 +195,10 @@ def process_repository_payload(
         return {"status": "successful", "message": "No source_info items provided."}
 
     try:
-        typed_source_info = GitSourceInfoExtended(
+        typed_source_info = SourceInfoExtended(
             scan_id=scan_id,
             source_info=[
-                GitSourceInfo.model_validate(si) for si in raw_source_info_list
+                SourceDocumentsInfo.model_validate(si) for si in raw_source_info_list
             ],
         )
     except ValidationError as e:
@@ -210,22 +210,22 @@ def process_repository_payload(
 
 
 def process_repository(
-    source_info_extended: GitSourceInfoExtended, s3_client: S3StorageClient
+    source_info_extended: SourceInfoExtended, s3_client: S3StorageClient
 ):
     current_logger = logging.getLogger(__name__)
     scan_id = source_info_extended.scan_id
     current_logger.debug(f"Orchestrating processing for scan ID: {scan_id}")
     for source in source_info_extended.source_info:
-        if source.source_type == "code":
+        if source.type == "code":
             process_code_source(source, s3_client)
         else:
             current_logger.info(
-                f"Skipping source with type '{source.source_type}' for "
+                f"Skipping source with type '{source.type}' for "
                 f"{source.git_repo}@{source.ref}"
             )
 
 
-def process_code_source(source: GitSourceInfo, s3_client: S3StorageClient):
+def process_code_source(source: SourceDocumentsInfo, s3_client: S3StorageClient):
     current_logger = logging.getLogger(__name__)
     current_logger.info(f"Processing code source: {source.git_repo}@{source.ref}")
     commit_sha = resolve_remote_repo_sha(source.git_repo, source.ref)
@@ -280,7 +280,7 @@ def process_code_source(source: GitSourceInfo, s3_client: S3StorageClient):
             raise RepoProcessorError("Failed to upload file and apply metadata") from e
 
 
-def is_repo_synced(s3_client: S3StorageClient, source: GitSourceInfo, sha: str) -> bool:
+def is_repo_synced(s3_client: S3StorageClient, source: SourceDocumentsInfo, sha: str) -> bool:
     current_logger = logging.getLogger(__name__)
     s3_prefix = get_repo_s3_prefix(source.git_repo, source.ref)
     key = f"{s3_prefix}{build_cache_filename(source.git_repo, source.ref)}"

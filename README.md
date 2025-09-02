@@ -1,4 +1,4 @@
-# Morpheus Component Syncer
+# ExploitIQ Component Syncer
 
 This project provides a Python script to clone a Git repository, process its documents, and synchronize the content to Minio. It leverages `MinIO Python Client` for S3 operations and `gitpython` for Git interactions.
 
@@ -13,16 +13,17 @@ This project provides a Python script to clone a Git repository, process its doc
 
 ### Prerequisites
 
-* Python 3.10
+* Python 3.12
 * Git installed on your system
 * Docker/Podman (for running MinIO locally)
+* [uv](https://docs.astral.sh/uv/getting-started/installation) package manager.
 
 ### 1. Create a Python Virtual Environment
 
 It's highly recommended to use a virtual environment to manage project dependencies.
 
 ```bash
-python3 -m venv .venv
+uv venv --python 3.12
 source .venv/bin/activate
 ```
 
@@ -31,7 +32,7 @@ source .venv/bin/activate
 Once your virtual environment is activated, install the required Python packages.
 
 ```bash
-pip install -r requirements.txt
+uv pip install -e .
 ```
 
 ### 3. Set up MinIO (Local S3 Storage)
@@ -94,7 +95,7 @@ export MINIO_RETRIES=3
 export MINIO_BACKOFF=0.2
 export NUMBER_OF_WORKERS=1
 export JOB_COMPLETION_INDEX=0
-export K_EVENT_PATH=event.json
+export K_EVENT_PATH=events/event.json
 export LOG_LEVEL=DEBUG
 ```
 
@@ -109,7 +110,7 @@ MINIO_RETRIES=3
 MINIO_BACKOFF=0.2
 NUMBER_OF_WORKERS=1
 JOB_COMPLETION_INDEX=0
-K_EVENT_PATH=event.json
+K_EVENT_PATH=events/event.json
 LOG_LEVEL=DEBUG
 ```
 
@@ -117,8 +118,8 @@ LOG_LEVEL=DEBUG
 
 This project is designed to process data triggered by Knative events. You can test different processing scenarios using the provided example event files:
 
-* `event.json`: A sample Knative event file demonstrating a complex workload with multiple source items.
-* `event_single.json`: A sample Knative event file demonstrating a workload with a single source item.
+* [`events/event.json`](events/event.json): A sample Knative event file demonstrating a complex workload with multiple source items.
+* [`events/event_single.json`](events/event_single.json): A sample Knative event file demonstrating a workload with a single source item.
 
 The `K_EVENT_PATH` environment variable should be set to the path of the event file you wish to process.
 
@@ -141,15 +142,19 @@ The script will:
 
 ## Available Environment Variables
 
-| Variable               | Value            | Description                                                                                   |
-| :--------------------- | :--------------- | :-------------------------------------------------------------------------------------------- |
-| `MINIO_ACCESS_KEY`     | `XREduEhozw`     | The access key for your MinIO storage bucket.                                                 |
-| `MINIO_SECRET_KEY`     | `KrqjPdqgdFYU0`  | The secret key for your MinIO storage bucket.                                                 |
-| `MINIO_ENDPOINT`       | `localhost:9000` | The endpoint (host and port) of your MinIO server.                                            |
-| `MINIO_SECURE`         | `False`          | Set to `True` if your MinIO connection should use HTTPS/SSL; `False` for HTTP.                |
-| `MINIO_RETRIES`        | `3`              | The number of times to retry failed MinIO operations.                                         |
-| `MINIO_BACKOFF`        | `0.2`            | The backoff factor for retries                                                                |
-| `NUMBER_OF_WORKERS`    | `1`              | The number of worker processes(pods) to run concurrently.                                     |
-| `JOB_COMPLETION_INDEX` | `0`              | An index used to identify a specific Kubernetes job instance.                                 |
-| `K_EVENT_PATH`         | `event.json`     | The file path where event data is expected to be found.                                       |
-| `LOG_LEVEL`            | `DEBUG`          | The minimum logging level to display (e.g., `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`). |
+| Variable | Value | Description |
+| :--- | :--- | :--- |
+| `MINIO_ACCESS_KEY` | `Placeholder` | The access key for your MinIO storage bucket. |
+| `MINIO_SECRET_KEY` | `Placeholder` | The secret key for your MinIO storage bucket. |
+| `MINIO_ENDPOINT` | `localhost:9000` | The endpoint (host and port) of your MinIO server. |
+| `MINIO_SECURE` | `False` | Set to `True` if your MinIO connection should use HTTPS/SSL; `False` for HTTP. |
+| `MINIO_RETRIES` | `3` | The number of times to retry failed MinIO operations. |
+| `MINIO_BACKOFF` | `0.2` | The backoff factor for retries |
+| `NUMBER_OF_WORKERS` | `1` | The number of worker processes(pods) to run concurrently. |
+| `JOB_COMPLETION_INDEX` | `0` | An index used to identify a specific Kubernetes job instance. |
+| `K_EVENT_PATH` | `events/event.json` | The file path where event data is expected to be found. |
+| `REPORTS_ENDPOINT` | `http://localhost:8080` | The endpoint for submitting scan reports. |
+| `VERIFY_TLS` | `True` | Set to `False` to disable TLS verification for the reports endpoint. |
+| `AUTH_TOKEN` | `your-auth-token` | The authentication token for the reports endpoint. |
+| `AUTH_TOKEN_PATH` | `/path/to/token` | The path to the authentication token file (used if `AUTH_TOKEN` is not set). |
+| `LOG_LEVEL` | `DEBUG` | The minimum logging level to display (e.g., `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`). |

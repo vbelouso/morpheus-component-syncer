@@ -6,19 +6,17 @@
   "datacontenttype": "application/json",
   "data": [
     {
-      "scan_id": "report-001",
+      "scan_id": "685aadd42860ab53f91ef523",
       "source_info": [
         {
-          "type": "git",
-          "source_type": "code",
+          "type": "code",
           "git_repo": "https://github.com/nv-morpheus/Morpheus.git",
           "ref": "v24.03.02",
           "include": ["**/*.cpp", "**/*.cu", "**/*.cuh", "**/*.h", "**/*.hpp", "**/*.ipynb", "**/*Dockerfile"],
           "exclude": ["tests/**/*"]
         },
         {
-          "type": "git",
-          "source_type": "doc",
+          "type": "doc",
           "git_repo": "https://github.com/nv-morpheus/Morpheus.git",
           "ref": "v24.03.02",
           "include": ["**/*.md", "docs/**/*.rst"],
@@ -27,19 +25,17 @@
       ]
     },
     {
-      "scan_id": "report-002",
+      "scan_id": "68494ded99a33b01a2ae6437",
       "source_info": [
         {
-          "type": "git",
-          "source_type": "code",
+          "type": "code",
           "git_repo": "https://github.com/nv-morpheus/Morpheus.git",
           "ref": "v24.06.01",
           "include": ["**/*.cpp", "**/*.cu", "**/*.cuh", "**/*.h", "**/*.hpp", "**/*.ipynb", "**/*Dockerfile"],
           "exclude": ["tests/**/*"]
         },
         {
-          "type": "git",
-          "source_type": "doc",
+          "type": "doc",
           "git_repo": "https://github.com/nv-morpheus/Morpheus.git",
           "ref": "v24.06.01",
           "include": ["**/*.md", "docs/**/*.rst"],
