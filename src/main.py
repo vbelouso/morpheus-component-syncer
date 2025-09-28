@@ -18,7 +18,7 @@ from models import (
     WorkerSettings,
 )
 from repo_processor import process_repository_payload
-from report_client import ReportClient
+from report_client import ReportClient, ReportSubmissionError
 from s3_storage_client import S3Config
 
 load_dotenv()
@@ -168,7 +168,7 @@ class JobRunner:
             return []
 
         assigned_components = components[offset : offset + batch_size]
-        worker = Worker(self.s3_config, process_executor)
+        worker = Worker(self.s3_config, process_executor, self.report_client)
         tasks = [
             worker.process_single_component(component)
             for component in assigned_components
@@ -228,21 +228,27 @@ class JobRunner:
                 f"Total processing time for components: {processing_end_time - processing_start_time:.2f} seconds."
             )
 
-        self.report_client.submit_reports(results)
         self._report_final_results(results, batch_size)
 
 
 class Worker:
-    def __init__(self, s3_config: S3Config, process_executor: ProcessPoolExecutor):
+    def __init__(
+        self,
+        s3_config: S3Config,
+        process_executor: ProcessPoolExecutor,
+        report_client: ReportClient,
+    ):
         self.s3_config = s3_config
         self.process_executor = process_executor
+        self.report_client = report_client
         self.logger = logging.getLogger(__name__)
 
     async def process_single_component(
         self, component: ScanRequest
     ) -> ComponentProcessResult:
+        loop = asyncio.get_event_loop()
+        result: ComponentProcessResult
         try:
-            loop = asyncio.get_event_loop()
             result_payload = await loop.run_in_executor(
                 self.process_executor,
                 process_repository_payload,
@@ -264,6 +270,20 @@ class Worker:
                 status=ScanProcessResult.error,
                 details={"message": str(e), "type": type(e).__name__},
             )
+
+        try:
+            await loop.run_in_executor(
+                None, self.report_client.submit_reports, [result]
+            )
+        except ReportSubmissionError as e:
+            self.logger.warning(
+                f"Submission failed for component [{component.scan_id}]: {e}"
+            )
+            result.status = ScanProcessResult.error
+            if result.details:
+                result.details["message"] = str(e)
+            else:
+                result.details = {"message": str(e)}
 
         log_level = (
             logging.INFO

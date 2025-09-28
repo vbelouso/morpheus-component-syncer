@@ -128,8 +128,20 @@ def collect_and_serialize_documents(
 ) -> tuple[Path, str] | None:
     current_logger = logging.getLogger(__name__)
     try:
+        base_cache_dir = "./app_cache"
+        pickle_dir, vdb_dir = (
+            f"{base_cache_dir}/pickle",
+            f"{base_cache_dir}/vdb",
+        )
         embedder = DocumentEmbedding(
-            embedding=DummyEmbedding(), git_directory=git_work_dir
+            embedding=DummyEmbedding(),
+            git_directory=git_work_dir,
+            pickle_cache_directory=pickle_dir,
+            vdb_directory=vdb_dir,
+        )
+        current_logger.debug(
+            f"DocumentEmbedding initialized with: git_directory='{git_work_dir}', "
+            f"pickle_cache_directory='{pickle_dir}', vdb_directory='{vdb_dir}'"
         )
         documents = embedder.collect_documents(source_info)
         if documents is None:
