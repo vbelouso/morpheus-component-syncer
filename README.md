@@ -158,6 +158,24 @@ The script will:
     b. Delete all existing content within the specific repository/branch prefix in your S3 bucket.
     c. Upload the newly processed and filtered content from the local repository to S3.
 
+## Local Trigger Mode
+
+You can run the `ExploitIQ Component Syncer` locally without Knative by exposing an HTTP trigger.
+
+1. Start the trigger server:
+
+   ```bash
+   TRIGGER_PORT=18080 TRIGGER_ENDPOINT=/trigger python trigger.py
+   ```
+
+2. Send an event to trigger processing
+
+   ```bash
+    curl -X POST http://localhost:18080/trigger \
+    -H "Content-Type: application/json" \
+    --data-binary @events/event_single.json
+   ```
+
 ## Environment Variables
 
 ### Required Variables
