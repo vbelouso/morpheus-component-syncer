@@ -1,4 +1,4 @@
-# Morpheus Component Syncer
+# ExploitIQ Component Syncer
 
 This project provides a Python script to clone a Git repository, process its documents, and synchronize the content to Minio. It leverages `MinIO Python Client` for S3 operations and `gitpython` for Git interactions.
 
@@ -13,16 +13,17 @@ This project provides a Python script to clone a Git repository, process its doc
 
 ### Prerequisites
 
-* Python 3.10
+* Python 3.12
 * Git installed on your system
 * Docker/Podman (for running MinIO locally)
+* [uv](https://docs.astral.sh/uv/getting-started/installation) package manager.
 
 ### 1. Create a Python Virtual Environment
 
 It's highly recommended to use a virtual environment to manage project dependencies.
 
 ```bash
-python3 -m venv .venv
+uv venv --python 3.12
 source .venv/bin/activate
 ```
 
@@ -31,7 +32,7 @@ source .venv/bin/activate
 Once your virtual environment is activated, install the required Python packages.
 
 ```bash
-pip install -r requirements.txt
+uv pip install -e .
 ```
 
 ### 3. Set up MinIO (Local S3 Storage)
@@ -86,39 +87,57 @@ You can set these variables in your shell before running the script, or by creat
 **Example of setting in shell:**
 
 ```bash
+# Required variables
 export MINIO_ACCESS_KEY=<PLACEHOLDER>
 export MINIO_SECRET_KEY=<PLACEHOLDER>
+export REPORTS_ENDPOINT=https://api.example.com
+export NUMBER_OF_WORKERS=1
+export JOB_COMPLETION_INDEX=0
+
+# Optional variables (with defaults)
 export MINIO_ENDPOINT=localhost:9000
 export MINIO_SECURE=False
 export MINIO_RETRIES=3
 export MINIO_BACKOFF=0.2
-export NUMBER_OF_WORKERS=1
-export JOB_COMPLETION_INDEX=0
-export K_EVENT_PATH=event.json
+export K_EVENT_PATH=events/event.json
 export LOG_LEVEL=DEBUG
+export VERIFY_TLS=true
+
+# Authentication (choose one)
+export AUTH_TOKEN=<PLACEHOLDER>
+# OR
+export AUTH_TOKEN_PATH=/var/run/secrets/kubernetes.io/serviceaccount/token
 ```
 
 Alternatively, if you use a `.env` file (ensure it's in the same directory as `main.py`):
 
 ```ini
+# Required variables
 MINIO_ACCESS_KEY=<PLACEHOLDER>
 MINIO_SECRET_KEY=<PLACEHOLDER>
+REPORTS_ENDPOINT=https://api.example.com
+NUMBER_OF_WORKERS=1
+JOB_COMPLETION_INDEX=0
+
+# Optional variables
 MINIO_ENDPOINT=localhost:9000
 MINIO_SECURE=False
 MINIO_RETRIES=3
 MINIO_BACKOFF=0.2
-NUMBER_OF_WORKERS=1
-JOB_COMPLETION_INDEX=0
-K_EVENT_PATH=event.json
+K_EVENT_PATH=events/event.json
 LOG_LEVEL=DEBUG
+VERIFY_TLS=true
+
+# Authentication
+AUTH_TOKEN=<PLACEHOLDER>
 ```
 
 ### 5. Workload Examples (Knative Events)
 
 This project is designed to process data triggered by Knative events. You can test different processing scenarios using the provided example event files:
 
-* `event.json`: A sample Knative event file demonstrating a complex workload with multiple source items.
-* `event_single.json`: A sample Knative event file demonstrating a workload with a single source item.
+* [`events/event.json`](events/event.json): A sample Knative event file demonstrating a complex workload with multiple source items.
+* [`events/event_single.json`](events/event_single.json): A sample Knative event file demonstrating a workload with a single source item.
 
 The `K_EVENT_PATH` environment variable should be set to the path of the event file you wish to process.
 
@@ -139,17 +158,59 @@ The script will:
     b. Delete all existing content within the specific repository/branch prefix in your S3 bucket.
     c. Upload the newly processed and filtered content from the local repository to S3.
 
-## Available Environment Variables
+## Local Trigger Mode
 
-| Variable               | Value            | Description                                                                                   |
-| :--------------------- | :--------------- | :-------------------------------------------------------------------------------------------- |
-| `MINIO_ACCESS_KEY`     | `XREduEhozw`     | The access key for your MinIO storage bucket.                                                 |
-| `MINIO_SECRET_KEY`     | `KrqjPdqgdFYU0`  | The secret key for your MinIO storage bucket.                                                 |
-| `MINIO_ENDPOINT`       | `localhost:9000` | The endpoint (host and port) of your MinIO server.                                            |
-| `MINIO_SECURE`         | `False`          | Set to `True` if your MinIO connection should use HTTPS/SSL; `False` for HTTP.                |
-| `MINIO_RETRIES`        | `3`              | The number of times to retry failed MinIO operations.                                         |
-| `MINIO_BACKOFF`        | `0.2`            | The backoff factor for retries                                                                |
-| `NUMBER_OF_WORKERS`    | `1`              | The number of worker processes(pods) to run concurrently.                                     |
-| `JOB_COMPLETION_INDEX` | `0`              | An index used to identify a specific Kubernetes job instance.                                 |
-| `K_EVENT_PATH`         | `event.json`     | The file path where event data is expected to be found.                                       |
-| `LOG_LEVEL`            | `DEBUG`          | The minimum logging level to display (e.g., `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`). |
+You can run the `ExploitIQ Component Syncer` locally without Knative by exposing an HTTP trigger.
+
+1. Start the trigger server:
+
+   ```bash
+   TRIGGER_PORT=18080 TRIGGER_ENDPOINT=/trigger python trigger.py
+   ```
+
+2. Send an event to trigger processing
+
+   ```bash
+    curl -X POST http://localhost:18080/trigger \
+    -H "Content-Type: application/json" \
+    --data-binary @events/event_single.json
+   ```
+
+## Environment Variables
+
+### Required Variables
+
+**These variables MUST be set for the application to start successfully:**
+
+| Variable | Description | Example |
+| :--- | :--- | :--- |
+| `MINIO_ACCESS_KEY` | **REQUIRED** - Access key for MinIO/S3 storage | `<PLACEHOLDER>` |
+| `MINIO_SECRET_KEY` | **REQUIRED** - Secret key for MinIO/S3 storage | `<PLACEHOLDER>` |
+| `REPORTS_ENDPOINT` | **REQUIRED** - Backend API endpoint for report submission | `https://api.example.com` |
+| `NUMBER_OF_WORKERS` | **REQUIRED** - Total number of worker pods | `1` |
+| `JOB_COMPLETION_INDEX` | **REQUIRED** - Index of current worker (0-based) | `0` |
+
+### Optional Variables
+
+**These variables have defaults and are optional:**
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `MINIO_ENDPOINT` | `localhost:9000` | MinIO/S3 server endpoint |
+| `MINIO_SECURE` | `False` | Use HTTPS for MinIO connection |
+| `MINIO_RETRIES` | `3` | Number of retries for MinIO operations |
+| `MINIO_BACKOFF` | `0.2` | Backoff factor for MinIO retries |
+| `K_EVENT_PATH` | `/etc/jobsink-event` | Path to Knative event file |
+| `LOG_LEVEL` | `INFO` | Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL) |
+| `VERIFY_TLS` | `true` | Verify TLS certificates for report submissions |
+
+### Authentication Variables
+
+**For report submission authentication (choose one):**
+
+| Variable | Description | Example |
+| :--- | :--- | :--- |
+| `AUTH_TOKEN` | Direct token value | `<PLACEHOLDER>` |
+| `AUTH_TOKEN_PATH` | Path to token file | `/var/run/secrets/kubernetes.io/serviceaccount/token` |
+
+**Note:** If `AUTH_TOKEN` is not set, the application will try to read from `AUTH_TOKEN_PATH`. If neither is available, the application will exit with an error.

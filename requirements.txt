@@ -1,2 +1,0 @@
-agent_morpheus_common_lib @ git+https://github.com/RHEcosystemAppEng/vulnerability-analysis.git@rh-main#subdirectory=src/agent_morpheus_common_lib
-minio==7.2.15

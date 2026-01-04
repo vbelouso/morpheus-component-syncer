@@ -14,6 +14,12 @@ from models import ComponentProcessResult
 logger = logging.getLogger(__name__)
 
 
+class ReportSubmissionError(Exception):
+    """Custom exception for report submission failures."""
+
+    pass
+
+
 class ReportClient:
     def __init__(
         self,
@@ -76,6 +82,7 @@ class ReportClient:
         )
 
     def submit_reports(self, results: List[ComponentProcessResult]):
+
         for result in results:
             url = f"{self.endpoint}/reports/{result.scan_id}/submit"
             headers = {
@@ -97,3 +104,17 @@ class ReportClient:
                     f"Status: {getattr(e.response, 'status_code', 'N/A')}. Error: {e}",
                     exc_info=True,
                 )
+
+                error_summary = str(e)
+                # Specifically handle RetryError
+                if isinstance(e, requests.exceptions.RetryError) and e.args:
+                    max_retry_error = e.args[0]
+                    if hasattr(max_retry_error, "reason") and max_retry_error.reason:
+                        if max_retry_error.reason.args:
+                            error_summary = max_retry_error.reason.args[0]
+                        else:
+                            error_summary = str(max_retry_error.reason)
+                elif e.response is not None:
+                    error_summary = f"Server responded with HTTP {e.response.status_code}"
+
+                raise ReportSubmissionError(error_summary) from e
