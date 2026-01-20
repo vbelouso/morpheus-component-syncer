@@ -6,12 +6,12 @@
   "datacontenttype": "application/json",
   "data": [
     {
-      "scan_id": "991c24ba500d62f194c75a7eb3719807",
+      "report_id": "507f1f77bcf86cd799439011",
       "source_info": [
         {
           "type": "code",
-          "git_repo": "https://github.com/openshift/operator-framework-olm",
-          "ref": "d718c4c564975f3d4fac468987c4424691201790",
+          "git_repo": "https://github.com/openshift/kubernetes-metrics-server",
+          "ref": "bcbf241cece8ef455be32a910f1570bae827b4a1",
           "include": [
             "**/*.go",
             "Dockerfile*",
@@ -29,15 +29,16 @@
             "conf.d/**/*"
           ],
           "exclude": [
+            "test/**/*",
+            "**/vendor/**/*",
             "go.mod",
-            "go.sum",
-            "**/*test*.go"
+            "go.sum"
           ]
         },
         {
           "type": "doc",
-          "git_repo": "https://github.com/openshift/operator-framework-olm",
-          "ref": "d718c4c564975f3d4fac468987c4424691201790",
+          "git_repo": "https://github.com/openshift/kubernetes-metrics-server",
+          "ref": "bcbf241cece8ef455be32a910f1570bae827b4a1",
           "include": [
             "**/*.md",
             "docs/**/*.rst"

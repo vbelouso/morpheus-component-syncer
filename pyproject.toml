@@ -5,7 +5,7 @@ description = "ExploitIQ Component Syncer"
 requires-python = ">=3.11,<3.13"
 dependencies = [
     "minio==7.2.15",
-    "exploit_iq_commons @ git+https://github.com/vbelouso/vulnerability-analysis.git@common-to-nat#subdirectory=src/exploit_iq_commons",
+    "exploit_iq_commons @ git+https://github.com/RHEcosystemAppEng/vulnerability-analysis.git@main#subdirectory=src/exploit_iq_commons",
 ]
 
 [build-system]
