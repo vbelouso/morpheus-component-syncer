@@ -1,6 +1,8 @@
 # ExploitIQ Component Syncer
 
-This project provides a Python script to clone a Git repository, process its documents, and synchronize the content to Minio. It leverages `MinIO Python Client` for S3 operations and `gitpython` for Git interactions.
+The ExploitIQ Component Syncer processes Git repository content and synchronizes it to S3-compatible storage. It clones repositories, serializes documents into pickle files, and uploads the processed content to MinIO or other S3-compatible storage.
+
+[ExploitIQ client](https://github.com/RHEcosystemAppEng/agent-morpheus-client) triggers this service through Knative Events and JobSink. For development and testing, you can run it locally.
 
 ## Features
 
@@ -80,57 +82,39 @@ While you can use the root credentials (`ROOTNAME:CHANGEME123`), it's better pra
 
 ### 4. Configure Environment Variables
 
-**Before running the script, you must configure the necessary environment variables.** These variables provide the script with connection details for MinIO and other operational parameters.
-
-You can set these variables in your shell before running the script, or by creating a `.env` file
-
-**Example of setting in shell:**
-
-```bash
-# Required variables
-export MINIO_ACCESS_KEY=<PLACEHOLDER>
-export MINIO_SECRET_KEY=<PLACEHOLDER>
-export REPORTS_ENDPOINT=https://api.example.com
-export NUMBER_OF_WORKERS=1
-export JOB_COMPLETION_INDEX=0
-
-# Optional variables (with defaults)
-export MINIO_ENDPOINT=localhost:9000
-export MINIO_SECURE=False
-export MINIO_RETRIES=3
-export MINIO_BACKOFF=0.2
-export K_EVENT_PATH=events/event.json
-export LOG_LEVEL=DEBUG
-export VERIFY_TLS=true
-
-# Authentication (choose one)
-export AUTH_TOKEN=<PLACEHOLDER>
-# OR
-export AUTH_TOKEN_PATH=/var/run/secrets/kubernetes.io/serviceaccount/token
-```
-
-Alternatively, if you use a `.env` file (ensure it's in the same directory as `main.py`):
+Create a `.env` file in the project root directory with required variables:
 
 ```ini
-# Required variables
-MINIO_ACCESS_KEY=<PLACEHOLDER>
-MINIO_SECRET_KEY=<PLACEHOLDER>
-REPORTS_ENDPOINT=https://api.example.com
-NUMBER_OF_WORKERS=1
-JOB_COMPLETION_INDEX=0
-
-# Optional variables
-MINIO_ENDPOINT=localhost:9000
-MINIO_SECURE=False
-MINIO_RETRIES=3
-MINIO_BACKOFF=0.2
-K_EVENT_PATH=events/event.json
-LOG_LEVEL=DEBUG
-VERIFY_TLS=true
-
-# Authentication
-AUTH_TOKEN=<PLACEHOLDER>
+MINIO_ACCESS_KEY=your-access-key
+MINIO_SECRET_KEY=your-secret-key
+API_ENDPOINT=http://localhost:8080/api/v1
+AUTH_TOKEN=your-auth-token
 ```
+
+> [!TIP]
+> You can also export variables directly in your shell using `export VAR_NAME=value` syntax.
+
+#### Environment Variables Reference
+
+| Variable | Required | Default | Description |
+| :--- | :---: | :--- | :--- |
+| `API_ENDPOINT` | ✓ | — | Backend API endpoint for report submission |
+| `AUTH_TOKEN` | ✓* | — | Authentication token for API requests |
+| `AUTH_TOKEN_PATH` | ✓* | `/var/run/secrets/.../token` | Path to token file (alternative to `AUTH_TOKEN`) |
+| `JOB_COMPLETION_INDEX` | | `0` | Index of current worker (0-based) |
+| `K_EVENT_PATH` | | `/etc/jobsink-event` | Path to Knative event file |
+| `LOG_LEVEL` | | `INFO` | Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL) |
+| `MINIO_ACCESS_KEY` | ✓ | — | Access key for MinIO/S3 storage |
+| `MINIO_BACKOFF` | | `0.2` | Backoff factor for retries |
+| `MINIO_BUCKET_NAME` | | `cloud-syncer` | S3 bucket name |
+| `MINIO_ENDPOINT` | | `localhost:9000` | MinIO/S3 server endpoint |
+| `MINIO_RETRIES` | | `3` | Number of retries for MinIO operations |
+| `MINIO_SECRET_KEY` | ✓ | — | Secret key for MinIO/S3 storage |
+| `MINIO_SECURE` | | `False` | Use HTTPS for MinIO connection |
+| `NUMBER_OF_WORKERS` | | `1` | Total number of worker pods |
+| `VERIFY_TLS` | | `true` | Verify TLS certificates for API requests |
+
+*Either `AUTH_TOKEN` or `AUTH_TOKEN_PATH` must be set.
 
 ### 5. Workload Examples (Knative Events)
 
@@ -146,7 +130,7 @@ The `K_EVENT_PATH` environment variable should be set to the path of the event f
 Make sure your virtual environment is activated and MinIO is running.
 
 ```bash
-python main.py
+python src/main.py
 ```
 
 The script will:
@@ -175,42 +159,3 @@ You can run the `ExploitIQ Component Syncer` locally without Knative by exposing
     -H "Content-Type: application/json" \
     --data-binary @events/event_single.json
    ```
-
-## Environment Variables
-
-### Required Variables
-
-**These variables MUST be set for the application to start successfully:**
-
-| Variable | Description | Example |
-| :--- | :--- | :--- |
-| `MINIO_ACCESS_KEY` | **REQUIRED** - Access key for MinIO/S3 storage | `<PLACEHOLDER>` |
-| `MINIO_SECRET_KEY` | **REQUIRED** - Secret key for MinIO/S3 storage | `<PLACEHOLDER>` |
-| `REPORTS_ENDPOINT` | **REQUIRED** - Backend API endpoint for report submission | `https://api.example.com` |
-| `NUMBER_OF_WORKERS` | **REQUIRED** - Total number of worker pods | `1` |
-| `JOB_COMPLETION_INDEX` | **REQUIRED** - Index of current worker (0-based) | `0` |
-
-### Optional Variables
-
-**These variables have defaults and are optional:**
-
-| Variable | Default | Description |
-| :--- | :--- | :--- |
-| `MINIO_ENDPOINT` | `localhost:9000` | MinIO/S3 server endpoint |
-| `MINIO_SECURE` | `False` | Use HTTPS for MinIO connection |
-| `MINIO_RETRIES` | `3` | Number of retries for MinIO operations |
-| `MINIO_BACKOFF` | `0.2` | Backoff factor for MinIO retries |
-| `K_EVENT_PATH` | `/etc/jobsink-event` | Path to Knative event file |
-| `LOG_LEVEL` | `INFO` | Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL) |
-| `VERIFY_TLS` | `true` | Verify TLS certificates for report submissions |
-
-### Authentication Variables
-
-**For report submission authentication (choose one):**
-
-| Variable | Description | Example |
-| :--- | :--- | :--- |
-| `AUTH_TOKEN` | Direct token value | `<PLACEHOLDER>` |
-| `AUTH_TOKEN_PATH` | Path to token file | `/var/run/secrets/kubernetes.io/serviceaccount/token` |
-
-**Note:** If `AUTH_TOKEN` is not set, the application will try to read from `AUTH_TOKEN_PATH`. If neither is available, the application will exit with an error.

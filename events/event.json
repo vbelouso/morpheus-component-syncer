@@ -1,44 +1,77 @@
 {
   "specversion": "1.0",
-  "id": "3540756c-8e94-440c-976d-a3b669f3c3bb",
+  "id": "a5a2fef6-2945-4671-88e4-5ae99d8e17b8",
   "source": "agent.morpheus.client",
   "type": "component.analysis",
   "datacontenttype": "application/json",
   "data": [
     {
-      "scan_id": "685aadd42860ab53f91ef523",
+      "report_id": "507f1f77bcf86cd799439011",
       "source_info": [
         {
           "type": "code",
-          "git_repo": "https://github.com/nv-morpheus/Morpheus.git",
-          "ref": "v24.03.02",
-          "include": ["**/*.cpp", "**/*.cu", "**/*.cuh", "**/*.h", "**/*.hpp", "**/*.ipynb", "**/*Dockerfile"],
-          "exclude": ["tests/**/*"]
+          "git_repo": "https://github.com/openshift/kubernetes-metrics-server",
+          "ref": "bcbf241cece8ef455be32a910f1570bae827b4a1",
+          "include": [
+            "**/*.go",
+            "Dockerfile*",
+            "docker-compose.yml",
+            "*.dockerfile",
+            "*.dockerignore",
+            "docker-compose.*.yml",
+            "*.sh",
+            "scripts/**/*",
+            "*.env",
+            "*.yaml",
+            "*.yml",
+            "*.json",
+            "config/**/*",
+            "conf.d/**/*"
+          ],
+          "exclude": [
+            "test/**/*",
+            "**/vendor/**/*",
+            "go.mod",
+            "go.sum"
+          ]
         },
         {
           "type": "doc",
-          "git_repo": "https://github.com/nv-morpheus/Morpheus.git",
-          "ref": "v24.03.02",
-          "include": ["**/*.md", "docs/**/*.rst"],
+          "git_repo": "https://github.com/openshift/kubernetes-metrics-server",
+          "ref": "bcbf241cece8ef455be32a910f1570bae827b4a1",
+          "include": [
+            "**/*.md",
+            "docs/**/*.rst"
+          ],
           "exclude": []
         }
       ]
     },
     {
-      "scan_id": "68494ded99a33b01a2ae6437",
+      "report_id": "507f1f77bcf86cd799439012",
       "source_info": [
         {
           "type": "code",
-          "git_repo": "https://github.com/nv-morpheus/Morpheus.git",
-          "ref": "v24.06.01",
-          "include": ["**/*.cpp", "**/*.cu", "**/*.cuh", "**/*.h", "**/*.hpp", "**/*.ipynb", "**/*Dockerfile"],
-          "exclude": ["tests/**/*"]
+          "git_repo": "https://github.com/openshift/openshift-controller-manager",
+          "ref": "5dcfc990b109d9ae1d8b900655a928c6d859b584",
+          "include": [
+            "**/*.go"
+          ],
+          "exclude": [
+            "test/**/*",
+            "**/vendor/**/*",
+            "go.mod",
+            "go.sum"
+          ]
         },
         {
           "type": "doc",
-          "git_repo": "https://github.com/nv-morpheus/Morpheus.git",
-          "ref": "v24.06.01",
-          "include": ["**/*.md", "docs/**/*.rst"],
+          "git_repo": "https://github.com/openshift/openshift-controller-manager",
+          "ref": "5dcfc990b109d9ae1d8b900655a928c6d859b584",
+          "include": [
+            "**/*.md",
+            "docs/**/*.rst"
+          ],
           "exclude": []
         }
       ]

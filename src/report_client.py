@@ -68,9 +68,9 @@ class ReportClient:
         except Exception as e:
             logger.critical(f"Failed to retrieve auth token: {e}", exc_info=True)
             sys.exit(1)
-        endpoint = os.getenv("REPORTS_ENDPOINT")
+        endpoint = os.getenv("API_ENDPOINT")
         if not endpoint:
-            logger.critical("REPORTS_ENDPOINT is not set in environment.")
+            logger.critical("API_ENDPOINT is not set in environment.")
             sys.exit(1)
         verify_tls = os.getenv("VERIFY_TLS", "true").lower() not in ("0", "false", "no")
         return cls(
@@ -84,23 +84,23 @@ class ReportClient:
     def submit_reports(self, results: List[ComponentProcessResult]):
 
         for result in results:
-            url = f"{self.endpoint}/reports/{result.scan_id}/submit"
+            url = f"{self.endpoint}/reports/{result.report_id}/submit"
             headers = {
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {self.token}",
             }
-            logger.debug(f"Submitting report: scan_id={result.scan_id}, url={url}")
+            logger.debug(f"Submitting report: report_id={result.report_id}, url={url}")
             try:
                 response = self.session.post(
                     url, headers=headers, verify=self.verify_tls, timeout=10
                 )
                 logger.info(
-                    f"Report submit successful for {result.scan_id}: {response.status_code} {response.reason}"
+                    f"Report submit successful for {result.report_id}: {response.status_code} {response.reason}"
                 )
                 response.raise_for_status()
             except requests.exceptions.RequestException as e:
                 logger.error(
-                    f"Report submission failed for scan_id={result.scan_id}. "
+                    f"Report submission failed for report_id={result.report_id}. "
                     f"Status: {getattr(e.response, 'status_code', 'N/A')}. Error: {e}",
                     exc_info=True,
                 )

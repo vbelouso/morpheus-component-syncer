@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class ScanRequest(BaseModel):
-    scan_id: str
+    report_id: str
     source_info: List[Dict[str, Any]]
 
 
@@ -16,7 +16,7 @@ class ScanProcessResult(str, Enum):
 
 
 class ComponentProcessResult(BaseModel):
-    scan_id: str = Field(..., description="The scan_id reference that was scanned")
+    report_id: str = Field(..., description="The report_id reference for callback")
     status: ScanProcessResult = Field(
         ..., description="The status of the scan for this component"
     )

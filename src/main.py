@@ -111,18 +111,18 @@ class JobRunner:
                         f"Skipping invalid repository data (not dict): {repo_data}"
                     )
                     continue
-                if "scan_id" not in repo_data or "source_info" not in repo_data:
+                if "report_id" not in repo_data or "source_info" not in repo_data:
                     self.logger.warning(
                         f"Skipping invalid repository data (missing fields): {repo_data}"
                     )
                     continue
                 component = ScanRequest(
-                    scan_id=repo_data["scan_id"], source_info=repo_data["source_info"]
+                    report_id=repo_data["report_id"], source_info=repo_data["source_info"]
                 )
                 components.append(component)
-        elif isinstance(data, dict) and "scan_id" in data and "source_info" in data:
+        elif isinstance(data, dict) and "report_id" in data and "source_info" in data:
             component = ScanRequest(
-                scan_id=data["scan_id"], source_info=data["source_info"]
+                report_id=data["report_id"], source_info=data["source_info"]
             )
             components.append(component)
         else:
@@ -200,7 +200,7 @@ class JobRunner:
                     if r.details
                     else "Unknown error"
                 )
-                self.logger.warning(f"Component [{r.scan_id}]: {error_msg}")
+                self.logger.warning(f"Component [{r.report_id}]: {error_msg}")
             raise JobExecutionError(f"{failed_count} component(s) failed to process.")
         else:
             self.logger.info("All assigned components processed successfully.")
@@ -252,21 +252,21 @@ class Worker:
             result_payload = await loop.run_in_executor(
                 self.process_executor,
                 process_repository_payload,
-                component.scan_id,
+                component.report_id,
                 component.source_info,
                 self.s3_config,
             )
             result = ComponentProcessResult(
-                scan_id=component.scan_id,
+                report_id=component.report_id,
                 status=ScanProcessResult.successful,
                 details={"message": result_payload.get("message", "Success")},
             )
         except Exception as e:
             self.logger.error(
-                f"Error processing component {component.scan_id}: {e}", exc_info=True
+                f"Error processing component {component.report_id}: {e}", exc_info=True
             )
             result = ComponentProcessResult(
-                scan_id=component.scan_id,
+                report_id=component.report_id,
                 status=ScanProcessResult.error,
                 details={"message": str(e), "type": type(e).__name__},
             )
@@ -277,7 +277,7 @@ class Worker:
             )
         except ReportSubmissionError as e:
             self.logger.warning(
-                f"Submission failed for component [{component.scan_id}]: {e}"
+                f"Submission failed for component [{component.report_id}]: {e}"
             )
             result.status = ScanProcessResult.error
             if result.details:
@@ -292,7 +292,7 @@ class Worker:
         )
         self.logger.log(
             log_level,
-            f"Finished processing component [{result.scan_id}]: {result.status.value}",
+            f"Finished processing component [{result.report_id}]: {result.status.value}",
         )
         return result
 

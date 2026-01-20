@@ -23,6 +23,7 @@ class S3Config(BaseSettings):
     secure: bool = Field(default=False, alias="MINIO_SECURE")
     retries: int = Field(3, alias="MINIO_RETRIES")
     backoff_factor: float = Field(0.2, alias="MINIO_BACKOFF")
+    bucket_name: str = Field("cloud-syncer", alias="MINIO_BUCKET_NAME")
 
 
 # TODO. Fix Connection pool is full, discarding connection: localhost. Connection pool size: 1
@@ -33,9 +34,11 @@ class S3StorageClient:
         access_key: str,
         secret_key: str,
         secure: bool,
+        bucket_name: str,
         retries: int = 3,
         backoff_factor: float = 0.2,
     ):
+        self.bucket_name = bucket_name
         http_client = urllib3.PoolManager(
             maxsize=50,
             retries=urllib3.Retry(
@@ -54,10 +57,11 @@ class S3StorageClient:
         )
 
     def get_object_metadata(
-        self, bucket: str, object_key: str, meta_key: str | None = None
+        self, object_key: str, meta_key: str | None = None, bucket: str | None = None
     ) -> str | dict | None:
+        target_bucket = bucket or self.bucket_name
         try:
-            stat = self.client.stat_object(bucket, object_key)
+            stat = self.client.stat_object(target_bucket, object_key)
             if meta_key:
                 return stat.metadata.get(meta_key)
             return stat.metadata
@@ -67,45 +71,49 @@ class S3StorageClient:
                 return None
             raise
 
-    def list_objects(self, bucket: str, prefix: str) -> Iterable[str]:
+    def list_objects(self, prefix: str, bucket: str | None = None) -> Iterable[str]:
+        target_bucket = bucket or self.bucket_name
         try:
-            objects = self.client.list_objects(bucket, prefix=prefix, recursive=True)
+            objects = self.client.list_objects(target_bucket, prefix=prefix, recursive=True)
             for obj in objects:
                 yield obj.object_name
         except S3Error as e:
             logger.error(f"Failed to list objects in s3://{bucket}/{prefix}: {e}")
             raise
 
-    def remove_objects(self, bucket: str, object_keys: Iterable[str]):
+    def remove_objects(self, object_keys: Iterable[str], bucket: str | None = None):
+        target_bucket = bucket or self.bucket_name
         delete_list = [DeleteObject(key) for key in object_keys]
         if not delete_list:
             return
-        errors = self.client.remove_objects(bucket, delete_list)
+        errors = self.client.remove_objects(target_bucket, delete_list)
         for err in errors:
             logger.error(f"Error deleting {err.object_name}: {err}")
 
     def sync_directory(
         self,
-        bucket: str,
         local_path: Path,
         s3_prefix: str,
+        bucket: str | None = None,
         exclude: Optional[List[str]] = None,
     ):
         """
         Synchronizes a local directory with an S3 prefix.
 
         Args:
-            bucket (str): The name of the S3 bucket.
             local_path (Path): The local directory path to sync from.
             s3_prefix (str): The S3 prefix to sync to.
+            bucket (str, optional): The name of the S3 bucket. Defaults to self.bucket_name.
             exclude (Optional[List[str]]): A list of directory or file names to exclude.
                 If None (default), it will exclude ['.git'].
                 If an empty list [] is provided, no files will be excluded.
         """
+        target_bucket = bucket or self.bucket_name
         s3_prefix = s3_prefix.rstrip("/") + "/"
 
         remote_keys = {
-            key[len(s3_prefix) :] for key in self.list_objects(bucket, s3_prefix)
+            key[len(s3_prefix) :]
+            for key in self.list_objects(s3_prefix, bucket=target_bucket)
         }
         local_files_map = {
             p.relative_to(local_path).as_posix(): p
@@ -137,23 +145,26 @@ class S3StorageClient:
 
         logger.info(f"Uploading {len(keys_to_upload)} files to {s3_prefix}")
         for key in keys_to_upload:
-            self.upload_file(bucket, f"{s3_prefix}{key}", local_files_map[key])
+            self.upload_file(
+                f"{s3_prefix}{key}", local_files_map[key], bucket=target_bucket
+            )
 
         if keys_to_delete:
             logger.info(f"Deleting {len(keys_to_delete)} files from {s3_prefix}")
             full_keys_to_delete = [f"{s3_prefix}{key}" for key in keys_to_delete]
-            self.remove_objects(bucket, full_keys_to_delete)
+            self.remove_objects(full_keys_to_delete, bucket=target_bucket)
 
     def upload_file(
         self,
-        bucket: str,
         object_name: str,
         file_path: Path,
+        bucket: str | None = None,
         metadata: dict | None = None,
     ):
+        target_bucket = bucket or self.bucket_name
         try:
             return self.client.fput_object(
-                bucket_name=bucket,
+                bucket_name=target_bucket,
                 object_name=object_name,
                 file_path=file_path,
                 metadata=metadata,
