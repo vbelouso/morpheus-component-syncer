@@ -34,8 +34,11 @@ source .venv/bin/activate
 Once your virtual environment is activated, install the required Python packages.
 
 ```bash
-uv pip install -e .
+GIT_LFS_SKIP_SMUDGE=1 uv pip install -e .
 ```
+
+> [!NOTE]
+> `GIT_LFS_SKIP_SMUDGE=1` is required because the `exploit_iq_commons` dependency is sourced from a repository that uses Git LFS for binary assets. Without this flag, the installation fails when Git attempts to download LFS objects that are not needed for the package itself.
 
 ### 3. Set up MinIO (Local S3 Storage)
 

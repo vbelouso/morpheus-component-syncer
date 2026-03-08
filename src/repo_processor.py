@@ -12,7 +12,9 @@ from dotenv import load_dotenv
 from exploit_iq_commons.data_models.input import (
     SourceDocumentsInfo,
 )
+from exploit_iq_commons.utils.dep_tree import C_CPLUSPLUS_EXTENSIONS
 from exploit_iq_commons.utils.document_embedding import DocumentEmbedding
+from exploit_iq_commons.utils.source_rpm_downloader import RPMDependencyManager
 from minio.error import S3Error
 from pydantic import BaseModel, ValidationError
 
@@ -143,6 +145,12 @@ def collect_and_serialize_documents(
             f"DocumentEmbedding initialized with: git_directory='{git_work_dir}', "
             f"pickle_cache_directory='{pickle_dir}', vdb_directory='{vdb_dir}'"
         )
+        is_c_project = any(str(p).endswith(tuple(C_CPLUSPLUS_EXTENSIONS)) for p in source_info.include)
+        if is_c_project:
+            rpm_cache_dir = ".cache/am_cache/rpms"
+            Path(rpm_cache_dir).mkdir(parents=True, exist_ok=True)
+            RPMDependencyManager.get_instance().set_rpm_cache_dir(rpm_cache_dir)
+
         documents = embedder.collect_documents(source_info)
         if documents is None:
             current_logger.warning(
