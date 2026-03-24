@@ -10,7 +10,10 @@ IMAGE := $(IMAGE_REGISTRY)/$(IMAGE_NAME):$(IMAGE_TAG)
 
 .DEFAULT_GOAL := help
 
-.PHONY: build push clean help
+.PHONY: build push clean test help
+
+test: ## Run the test suite
+	cd src && python -m pytest tests/ -v
 
 build: ## Build the container image
 	$(CONTAINER_ENGINE) build -t $(IMAGE) .

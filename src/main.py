@@ -17,7 +17,7 @@ from models import (
     ScanRequest,
     WorkerSettings,
 )
-from repo_processor import process_repository_payload
+from repo_processor import RepoProcessorError, process_repository_payload
 from report_client import ReportClient, ReportSubmissionError
 from s3_storage_client import S3Config
 
@@ -263,7 +263,8 @@ class Worker:
             )
         except Exception as e:
             self.logger.error(
-                f"Error processing component {component.report_id}: {e}", exc_info=True
+                f"Error processing component {component.report_id}: {e}",
+                exc_info=not isinstance(e, RepoProcessorError),
             )
             result = ComponentProcessResult(
                 report_id=component.report_id,
@@ -272,9 +273,14 @@ class Worker:
             )
 
         try:
-            await loop.run_in_executor(
-                None, self.report_client.submit_reports, [result]
-            )
+            if result.status == ScanProcessResult.successful:
+                await loop.run_in_executor(
+                    None, self.report_client.submit_reports, [result]
+                )
+            else:
+                await loop.run_in_executor(
+                    None, self.report_client.report_failed, result.report_id, result.details["message"]
+                )
         except ReportSubmissionError as e:
             self.logger.warning(
                 f"Submission failed for component [{component.report_id}]: {e}"

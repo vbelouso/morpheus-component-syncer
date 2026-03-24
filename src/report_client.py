@@ -81,6 +81,29 @@ class ReportClient:
             backoff=1.0,
         )
 
+    def report_failed(self, report_id: str, error_message: str):
+        url = f"{self.endpoint}/reports/{report_id}/failed"
+        headers = {
+            "Authorization": f"Bearer {self.token}",
+        }
+        params = {"errorMessage": error_message}
+        logger.debug(f"Reporting failure: report_id={report_id}, url={url}")
+        try:
+            response = self.session.post(
+                url, headers=headers, params=params, verify=self.verify_tls, timeout=10
+            )
+            logger.info(
+                f"Failure reported for {report_id}: {response.status_code} {response.reason}"
+            )
+            response.raise_for_status()
+        except requests.exceptions.RequestException as e:
+            logger.error(
+                f"Failed to report error for report_id={report_id}. "
+                f"Status: {getattr(e.response, 'status_code', 'N/A')}. Error: {e}",
+                exc_info=True,
+            )
+            raise ReportSubmissionError(str(e)) from e
+
     def submit_reports(self, results: List[ComponentProcessResult]):
 
         for result in results:

@@ -22,7 +22,7 @@ The ExploitIQ Component Syncer processes Git repository content and synchronizes
 
 ### 1. Create a Python Virtual Environment
 
-It's highly recommended to use a virtual environment to manage project dependencies.
+Use a virtual environment to manage project dependencies.
 
 ```bash
 uv venv --python 3.12
@@ -74,14 +74,14 @@ Access the MinIO Console in your browser (e.g., `http://localhost:9001`).
 
 #### c. Create an API Key (Access Key & Secret Key)
 
-While you can use the root credentials (`ROOTNAME:CHANGEME123`), it's better practice to create a dedicated API key for the script.
+Although you can use the root credentials (`ROOTNAME:CHANGEME123`), create a dedicated API key for the application.
 
 1. In the MinIO Console, go to **User** -> **Access Keys**.
 2. Click **+ Create Access Key**.
 3. Generate an Access Key and Secret Key.
 4. Download created Access Key and Secret Key.
 
-**Important:** Note down the **Access Key** and **Secret Key** as you will need to update them in Python script.
+**Important:** Record the **Access Key** and **Secret Key**. You need them to configure the environment variables in the next step.
 
 ### 4. Configure Environment Variables
 
@@ -121,7 +121,7 @@ AUTH_TOKEN=your-auth-token
 
 ### 5. Workload Examples (Knative Events)
 
-This project is designed to process data triggered by Knative events. You can test different processing scenarios using the provided example event files:
+The ExploitIQ Component Syncer processes data from Knative events. Test different processing scenarios using the provided example event files:
 
 * [`events/event.json`](events/event.json): A sample Knative event file demonstrating a complex workload with multiple source items.
 * [`events/event_single.json`](events/event_single.json): A sample Knative event file demonstrating a workload with a single source item.
@@ -136,14 +136,14 @@ Make sure your virtual environment is activated and MinIO is running.
 python src/main.py
 ```
 
-The script will:
+The application performs the following steps:
 
-1. Check the remote Git repository for the latest commit SHA.
-2. Compare it with the SHA of a pickle file stored in S3.
-3. If the local repository is not up-to-date in S3, it will:
-    a. Clone/update the Git repository locally and generate a pickle file.
-    b. Delete all existing content within the specific repository/branch prefix in your S3 bucket.
-    c. Upload the newly processed and filtered content from the local repository to S3.
+1. Checks the remote Git repository for the latest commit SHA.
+2. Compares it with the SHA of a pickle file stored in S3.
+3. If the local repository is not up-to-date in S3, it performs the following actions:
+    a. Clones the Git repository locally and generates a pickle file.
+    b. Deletes all existing content within the specific repository/branch prefix in your S3 bucket.
+    c. Uploads the newly processed and filtered content from the local repository to S3.
 
 ## Local Trigger Mode
 
@@ -155,10 +155,20 @@ You can run the `ExploitIQ Component Syncer` locally without Knative by exposing
    TRIGGER_PORT=18080 TRIGGER_ENDPOINT=/trigger python trigger.py
    ```
 
-2. Send an event to trigger processing
+2. Send an event to trigger processing:
 
    ```bash
-    curl -X POST http://localhost:18080/trigger \
-    -H "Content-Type: application/json" \
-    --data-binary @events/event_single.json
+   curl -X POST http://localhost:18080/trigger \
+     -H "Content-Type: application/json" \
+     --data-binary @events/event_single.json
    ```
+
+## Running Tests
+
+The test suite requires no external services. MinIO, the backend API, and Git operations are all mocked.
+
+Run all tests:
+
+```bash
+make test
+```
