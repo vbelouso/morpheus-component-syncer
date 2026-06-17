@@ -2,58 +2,65 @@ import logging
 from pathlib import Path
 from typing import Iterable, List, Optional
 
-import urllib3
-from minio import Minio
-from minio.deleteobjects import DeleteObject
-from minio.error import S3Error
-from pydantic import Field
+import boto3
+from botocore.config import Config
+from botocore.exceptions import ClientError
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
 
 
 class S3Config(BaseSettings):
-    model_config = SettingsConfigDict(
-        case_sensitive=False,
-        extra="ignore",
-    )
-    endpoint: str = Field("localhost:9000", alias="MINIO_ENDPOINT")
-    access_key: str = Field(..., alias="MINIO_ACCESS_KEY")
-    secret_key: str = Field(..., alias="MINIO_SECRET_KEY")
-    secure: bool = Field(default=False, alias="MINIO_SECURE")
-    retries: int = Field(3, alias="MINIO_RETRIES")
-    backoff_factor: float = Field(0.2, alias="MINIO_BACKOFF")
-    bucket_name: str = Field("cloud-syncer", alias="MINIO_BUCKET_NAME")
+    model_config = SettingsConfigDict(case_sensitive=False, extra="ignore")
+    endpoint: str = Field("http://localhost:9000", alias="S3_ENDPOINT")
+    access_key: str = Field(..., alias="S3_ACCESS_KEY")
+    secret_key: str = Field(..., alias="S3_SECRET_KEY")
+    verify_tls: bool = Field(True, alias="S3_VERIFY_TLS")
+    ca_bundle: Optional[str] = Field(None, alias="S3_CA_BUNDLE")
+    retries: int = Field(3, alias="S3_RETRIES")
+    backoff_factor: float = Field(0.2, alias="S3_BACKOFF")
+    bucket_name: str = Field("cloud-syncer", alias="S3_BUCKET_NAME")
+
+    @field_validator("endpoint", mode="before")
+    @classmethod
+    def prepend_scheme(cls, v: str) -> str:
+        if "://" not in v:
+            return f"http://{v}"
+        return v
+
+    @model_validator(mode="after")
+    def resolve_verify(self) -> "S3Config":
+        if self.ca_bundle:
+            self._verify = self.ca_bundle
+        else:
+            self._verify = self.verify_tls
+        return self
 
 
-# TODO. Fix Connection pool is full, discarding connection: localhost. Connection pool size: 1
 class S3StorageClient:
     def __init__(
         self,
         endpoint: str,
         access_key: str,
         secret_key: str,
-        secure: bool,
+        verify: bool | str,
         bucket_name: str,
         retries: int = 3,
         backoff_factor: float = 0.2,
     ):
         self.bucket_name = bucket_name
-        http_client = urllib3.PoolManager(
-            maxsize=50,
-            retries=urllib3.Retry(
-                total=retries,
-                backoff_factor=backoff_factor,
-                status_forcelist=[500, 502, 503, 504],
+        self.client = boto3.client(
+            "s3",
+            endpoint_url=endpoint,
+            aws_access_key_id=access_key,
+            aws_secret_access_key=secret_key,
+            verify=verify,
+            config=Config(
+                retries={"max_attempts": retries, "mode": "standard"},
+                s3={"addressing_style": "path"},
+                max_pool_connections=50,
             ),
-        )
-
-        self.client = Minio(
-            endpoint=endpoint,
-            access_key=access_key,
-            secret_key=secret_key,
-            secure=secure,
-            http_client=http_client,
         )
 
     def get_object_metadata(
@@ -61,34 +68,37 @@ class S3StorageClient:
     ) -> str | dict | None:
         target_bucket = bucket or self.bucket_name
         try:
-            stat = self.client.stat_object(target_bucket, object_key)
+            response = self.client.head_object(Bucket=target_bucket, Key=object_key)
+            metadata = response["Metadata"]
             if meta_key:
-                return stat.metadata.get(meta_key)
-            return stat.metadata
-        except S3Error as e:
-            if e.code == "NoSuchKey":
-                logger.debug(f"Object not found: s3://{bucket}/{object_key}")
+                return metadata.get(meta_key)
+            return metadata
+        except ClientError as e:
+            if e.response["Error"]["Code"] in ("NoSuchKey", "404"):
+                logger.debug(f"Object not found: s3://{target_bucket}/{object_key}")
                 return None
             raise
 
     def list_objects(self, prefix: str, bucket: str | None = None) -> Iterable[str]:
         target_bucket = bucket or self.bucket_name
-        try:
-            objects = self.client.list_objects(target_bucket, prefix=prefix, recursive=True)
-            for obj in objects:
-                yield obj.object_name
-        except S3Error as e:
-            logger.error(f"Failed to list objects in s3://{bucket}/{prefix}: {e}")
-            raise
+        paginator = self.client.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=target_bucket, Prefix=prefix):
+            for obj in page.get("Contents", []):
+                yield obj["Key"]
 
     def remove_objects(self, object_keys: Iterable[str], bucket: str | None = None):
         target_bucket = bucket or self.bucket_name
-        delete_list = [DeleteObject(key) for key in object_keys]
-        if not delete_list:
+        keys = list(object_keys)
+        if not keys:
             return
-        errors = self.client.remove_objects(target_bucket, delete_list)
-        for err in errors:
-            logger.error(f"Error deleting {err.object_name}: {err}")
+        for i in range(0, len(keys), 1000):
+            chunk = keys[i : i + 1000]
+            response = self.client.delete_objects(
+                Bucket=target_bucket,
+                Delete={"Objects": [{"Key": k} for k in chunk]},
+            )
+            for err in response.get("Errors", []):
+                logger.error(f"Error deleting {err['Key']}: {err['Message']}")
 
     def sync_directory(
         self,
@@ -114,11 +124,6 @@ class S3StorageClient:
         remote_keys = {
             key[len(s3_prefix) :]
             for key in self.list_objects(s3_prefix, bucket=target_bucket)
-        }
-        local_files_map = {
-            p.relative_to(local_path).as_posix(): p
-            for p in local_path.rglob("*")
-            if p.is_file()
         }
         exclude_list = exclude if exclude is not None else [".git"]
         exclude_set = set(exclude_list)
@@ -163,12 +168,12 @@ class S3StorageClient:
     ):
         target_bucket = bucket or self.bucket_name
         try:
-            return self.client.fput_object(
-                bucket_name=target_bucket,
-                object_name=object_name,
-                file_path=file_path,
-                metadata=metadata,
+            return self.client.upload_file(
+                str(file_path),
+                target_bucket,
+                object_name,
+                ExtraArgs={"Metadata": metadata or {}},
             )
-        except S3Error as e:
+        except ClientError as e:
             logger.error(f"Upload failed for {object_name}: {e}")
             raise
