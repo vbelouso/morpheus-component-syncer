@@ -51,7 +51,7 @@ class S3StorageClient:
             aws_secret_access_key=secret_key,
             verify=secure,
             config=Config(
-                retries={"max_attempts": retries, "mode": "standard"},
+                retries={"max_attempts": retries + 1, "mode": "standard"},
                 s3={"addressing_style": "path"},
                 max_pool_connections=50,
             ),
