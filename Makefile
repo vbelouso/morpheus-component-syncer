@@ -8,12 +8,23 @@ IMAGE_REGISTRY ?= quay.io/vbelouso
 # Full image reference
 IMAGE := $(IMAGE_REGISTRY)/$(IMAGE_NAME):$(IMAGE_TAG)
 
+# Python: prefer venv if present, fall back to system python
+PYTHON ?= $(shell test -f .venv/bin/python && echo .venv/bin/python || echo python3)
+
 .DEFAULT_GOAL := help
 
-.PHONY: build push clean test help
+.PHONY: build push clean test test-integration test-s3 help
 
-test: ## Run the test suite
-	cd src && python -m pytest tests/ -v
+test: ## Run unit tests
+	cd src && $(PYTHON) -m pytest tests/ -m "not integration and not s3" -v
+
+test-integration: ## Run MinIO integration tests (requires Docker)
+	GIT_LFS_SKIP_SMUDGE=1 uv pip install -e ".[test]" --python $(PYTHON) -q
+	cd src && $(PYTHON) -m pytest tests/ -m integration -v
+
+test-s3: ## Run AWS S3 integration tests (requires S3_TEST_BUCKET env var)
+	GIT_LFS_SKIP_SMUDGE=1 uv pip install -e ".[test]" --python $(PYTHON) -q
+	cd src && $(PYTHON) -m pytest tests/ -m s3 -v
 
 build: ## Build the container image
 	$(CONTAINER_ENGINE) build -t $(IMAGE) .
