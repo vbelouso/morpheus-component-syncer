@@ -15,7 +15,7 @@ from exploit_iq_commons.data_models.input import (
 from exploit_iq_commons.utils.dep_tree import C_CPLUSPLUS_EXTENSIONS
 from exploit_iq_commons.utils.document_embedding import DocumentEmbedding
 from exploit_iq_commons.utils.source_rpm_downloader import RPMDependencyManager
-from minio.error import S3Error
+from botocore.exceptions import ClientError
 from pydantic import BaseModel, ValidationError
 
 from logger import setup_logging
@@ -53,7 +53,7 @@ class PayloadValidationError(RepoProcessorError):
     pass
 
 
-SHA_COMMIT_META_KEY = "x-amz-meta-commit-sha"
+SHA_COMMIT_META_KEY = "commit-sha"
 
 
 
@@ -217,7 +217,7 @@ def process_repository_payload(
             endpoint=s3_config.endpoint,
             access_key=s3_config.access_key,
             secret_key=s3_config.secret_key,
-            secure=s3_config.secure,
+            secure=s3_config.resolved_verify,
             retries=s3_config.retries,
             backoff_factor=s3_config.backoff_factor,
             bucket_name=s3_config.bucket_name,
@@ -330,8 +330,8 @@ def is_repo_synced(
             key, SHA_COMMIT_META_KEY
         )
         return cached_sha == sha
-    except S3Error as e:
-        if e.code == "NoSuchKey":
+    except ClientError as e:
+        if e.response["Error"]["Code"] in ("NoSuchKey", "404"):
             return False
         current_logger.error(f"S3 error checking metadata for {key}: {e}")
         raise S3UnavailableError("S3 storage is not available") from e
