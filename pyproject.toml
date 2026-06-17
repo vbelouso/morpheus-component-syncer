@@ -17,3 +17,14 @@ requires = ["setuptools >= 64", "setuptools-scm>=8"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[project.optional-dependencies]
+test = [
+    "testcontainers[minio]",
+]
+
+[tool.pytest.ini_options]
+markers = [
+    "integration: real MinIO via testcontainers (requires Docker)",
+    "s3: real AWS S3 bucket (requires S3_TEST_BUCKET env var)",
+]
