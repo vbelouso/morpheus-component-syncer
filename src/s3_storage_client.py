@@ -19,7 +19,6 @@ class S3Config(BaseSettings):
     verify_tls: bool = Field(True, alias="S3_VERIFY_TLS")
     ca_bundle: Optional[str] = Field(None, alias="S3_CA_BUNDLE")
     retries: int = Field(3, alias="S3_RETRIES")
-    backoff_factor: float = Field(0.2, alias="S3_BACKOFF")
     bucket_name: str = Field("cloud-syncer", alias="S3_BUCKET_NAME")
 
     @field_validator("endpoint", mode="before")
@@ -43,7 +42,6 @@ class S3StorageClient:
         secure: bool | str,
         bucket_name: str,
         retries: int = 3,
-        backoff_factor: float = 0.2,
     ):
         self.bucket_name = bucket_name
         self.client = boto3.client(

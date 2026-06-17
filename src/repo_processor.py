@@ -219,7 +219,6 @@ def process_repository_payload(
             secret_key=s3_config.secret_key,
             secure=s3_config.resolved_verify,
             retries=s3_config.retries,
-            backoff_factor=s3_config.backoff_factor,
             bucket_name=s3_config.bucket_name,
         )
         local_logger.debug(
