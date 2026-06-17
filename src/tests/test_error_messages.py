@@ -77,7 +77,10 @@ async def test_s3_unavailable_on_sync():
 
     _, msg = await run(
         "event-private.json",
-        {"S3StorageClient": mock_s3},
+        {
+            "S3StorageClient": mock_s3,
+            "resolve_remote_repo_sha": MagicMock(return_value="a" * 40),
+        },
     )
     assert msg == "S3 storage is not available"
 
@@ -96,6 +99,7 @@ async def test_no_documents_collected():
         {
             "S3StorageClient": mock_s3,
             "DocumentEmbedding": mock_embedder,
+            "resolve_remote_repo_sha": MagicMock(return_value="a" * 40),
         },
     )
     assert "No documents collected" in msg
