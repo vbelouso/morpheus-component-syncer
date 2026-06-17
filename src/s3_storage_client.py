@@ -5,7 +5,7 @@ from typing import Iterable, List, Optional
 import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
@@ -29,13 +29,9 @@ class S3Config(BaseSettings):
             return f"http://{v}"
         return v
 
-    @model_validator(mode="after")
-    def resolve_verify(self) -> "S3Config":
-        if self.ca_bundle:
-            self._verify = self.ca_bundle
-        else:
-            self._verify = self.verify_tls
-        return self
+    @property
+    def resolved_verify(self) -> bool | str:
+        return self.ca_bundle if self.ca_bundle else self.verify_tls
 
 
 class S3StorageClient:
@@ -44,7 +40,7 @@ class S3StorageClient:
         endpoint: str,
         access_key: str,
         secret_key: str,
-        verify: bool | str,
+        secure: bool | str,
         bucket_name: str,
         retries: int = 3,
         backoff_factor: float = 0.2,
@@ -55,7 +51,7 @@ class S3StorageClient:
             endpoint_url=endpoint,
             aws_access_key_id=access_key,
             aws_secret_access_key=secret_key,
-            verify=verify,
+            verify=secure,
             config=Config(
                 retries={"max_attempts": retries, "mode": "standard"},
                 s3={"addressing_style": "path"},
