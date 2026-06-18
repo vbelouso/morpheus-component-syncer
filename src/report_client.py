@@ -44,6 +44,7 @@ class ReportClient:
         self.session = Session()
         self.session.mount("http://", adapter)
         self.session.mount("https://", adapter)
+        self.session.headers["Authorization"] = f"Bearer {self.token}"
 
     @staticmethod
     def retrieve_auth_token(
@@ -83,14 +84,11 @@ class ReportClient:
 
     def report_failed(self, report_id: str, error_message: str):
         url = f"{self.endpoint}/reports/{report_id}/failed"
-        headers = {
-            "Authorization": f"Bearer {self.token}",
-        }
         params = {"errorMessage": error_message}
         logger.debug(f"Reporting failure: report_id={report_id}, url={url}")
         try:
             response = self.session.post(
-                url, headers=headers, params=params, verify=self.verify_tls, timeout=10
+                url, params=params, verify=self.verify_tls, timeout=10
             )
             logger.info(
                 f"Failure reported for {report_id}: {response.status_code} {response.reason}"
@@ -108,14 +106,10 @@ class ReportClient:
 
         for result in results:
             url = f"{self.endpoint}/reports/{result.report_id}/submit"
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.token}",
-            }
             logger.debug(f"Submitting report: report_id={result.report_id}, url={url}")
             try:
                 response = self.session.post(
-                    url, headers=headers, verify=self.verify_tls, timeout=10
+                    url, headers={"Content-Type": "application/json"}, verify=self.verify_tls, timeout=10
                 )
                 logger.info(
                     f"Report submit successful for {result.report_id}: {response.status_code} {response.reason}"

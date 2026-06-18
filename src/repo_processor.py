@@ -217,7 +217,7 @@ def process_repository_payload(
             endpoint=s3_config.endpoint,
             access_key=s3_config.access_key,
             secret_key=s3_config.secret_key,
-            secure=s3_config.resolved_verify,
+            verify=s3_config.resolved_verify,
             retries=s3_config.retries,
             bucket_name=s3_config.bucket_name,
         )
@@ -329,10 +329,8 @@ def is_repo_synced(
             key, SHA_COMMIT_META_KEY
         )
         return cached_sha == sha
-    except ClientError as e:
-        if e.response["Error"]["Code"] in ("NoSuchKey", "404"):
+    except Exception as e:
+        if isinstance(e, ClientError) and e.response["Error"]["Code"] in ("NoSuchKey", "404"):
             return False
         current_logger.error(f"S3 error checking metadata for {key}: {e}")
-        raise S3UnavailableError("S3 storage is not available") from e
-    except Exception as e:
         raise S3UnavailableError("S3 storage is not available") from e

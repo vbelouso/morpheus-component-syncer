@@ -39,7 +39,7 @@ class S3StorageClient:
         endpoint: str,
         access_key: str,
         secret_key: str,
-        secure: bool | str,
+        verify: bool | str,
         bucket_name: str,
         retries: int = 3,
     ):
@@ -49,7 +49,7 @@ class S3StorageClient:
             endpoint_url=endpoint,
             aws_access_key_id=access_key,
             aws_secret_access_key=secret_key,
-            verify=secure,
+            verify=verify,
             config=Config(
                 retries={"max_attempts": retries + 1, "mode": "standard"},
                 s3={"addressing_style": "path"},

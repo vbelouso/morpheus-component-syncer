@@ -25,7 +25,7 @@ def _make_client(endpoint: str, access_key: str, secret_key: str, bucket: str) -
         endpoint=endpoint,
         access_key=access_key,
         secret_key=secret_key,
-        secure=False,
+        verify=False,
         bucket_name=bucket,
     )
 
@@ -94,7 +94,7 @@ def aws_s3_client():
         endpoint="https://s3.amazonaws.com",
         access_key=access_key or "ignored",
         secret_key=secret_key or "ignored",
-        secure=True,
+        verify=True,
         bucket_name=bucket,
     )
     yield client

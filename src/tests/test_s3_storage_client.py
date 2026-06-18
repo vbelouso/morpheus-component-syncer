@@ -21,7 +21,7 @@ def make_storage(**kwargs) -> tuple[S3StorageClient, MagicMock]:
             endpoint="http://localhost:9000",
             access_key="key",
             secret_key="secret",
-            secure=False,
+            verify=False,
             bucket_name="test-bucket",
             **kwargs,
         )
