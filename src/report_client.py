@@ -86,12 +86,11 @@ class ReportClient:
             logger.info("Failure reported for %s: %s %s", report_id, response.status_code, response.reason)
             response.raise_for_status()
         except requests.exceptions.RequestException as e:
-            logger.error(
+            logger.exception(
                 "Failed to report error for report_id=%s. Status: %s. Error: %s",
                 report_id,
                 getattr(e.response, "status_code", "N/A"),
                 e,
-                exc_info=True,
             )
             raise ReportSubmissionError(str(e)) from e
 
@@ -112,12 +111,11 @@ class ReportClient:
                 )
                 response.raise_for_status()
             except requests.exceptions.RequestException as e:
-                logger.error(
+                logger.exception(
                     "Report submission failed for report_id=%s. Status: %s. Error: %s",
                     result.report_id,
                     getattr(e.response, "status_code", "N/A"),
                     e,
-                    exc_info=True,
                 )
 
                 error_summary = str(e)

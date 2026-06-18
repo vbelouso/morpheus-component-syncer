@@ -100,9 +100,9 @@ class JobRunner:
         if isinstance(payload, str):
             try:
                 data = json.loads(payload)
-            except json.JSONDecodeError:
+            except json.JSONDecodeError as e:
                 self.logger.critical("Failed to decode JSON string in payload: %s", payload, exc_info=True)
-                raise ValueError("Failed to decode JSON string in payload.")
+                raise ValueError("Failed to decode JSON string in payload.") from e
         else:
             data = payload
 

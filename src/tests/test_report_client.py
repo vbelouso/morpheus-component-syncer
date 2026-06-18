@@ -36,10 +36,12 @@ def test_report_failed_calls_correct_endpoint():
 def test_report_failed_raises_on_request_exception():
     client = make_client()
 
-    with patch.object(
-        client.session,
-        "post",
-        side_effect=requests.exceptions.ConnectionError("connection refused"),
+    with (
+        patch.object(
+            client.session,
+            "post",
+            side_effect=requests.exceptions.ConnectionError("connection refused"),
+        ),
+        pytest.raises(ReportSubmissionError),
     ):
-        with pytest.raises(ReportSubmissionError):
-            client.report_failed("abc123", "some error")
+        client.report_failed("abc123", "some error")

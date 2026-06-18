@@ -1,4 +1,4 @@
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -10,7 +10,7 @@ class ScanRequest(BaseModel):
     source_info: list[dict[str, Any]]
 
 
-class ScanProcessResult(str, Enum):
+class ScanProcessResult(StrEnum):
     successful = "successful"
     error = "error"
 

@@ -33,6 +33,9 @@ target-version = "py312"
 src = ["src"]
 
 [tool.ruff.lint]
+ignore = [
+    "SIM108", # ternary operator over if/else https://docs.astral.sh/ruff/rules/if-else-block-instead-of-if-exp/
+]
 select = [
     "E",   # pycodestyle errors
     "W",   # pycodestyle warnings

@@ -79,10 +79,10 @@ def aws_s3_client():
     import boto3
     from botocore.config import Config
 
-    kwargs = dict(
-        config=Config(s3={"addressing_style": "path"}),
-        verify=True,
-    )
+    kwargs = {
+        "config": Config(s3={"addressing_style": "path"}),
+        "verify": True,
+    }
     if access_key and secret_key:
         kwargs["aws_access_key_id"] = access_key
         kwargs["aws_secret_access_key"] = secret_key
@@ -99,7 +99,7 @@ def aws_s3_client():
         verify=True,
         bucket_name=bucket,
     )
-    yield client
+    return client
 
 
 # ---------------------------------------------------------------------------
