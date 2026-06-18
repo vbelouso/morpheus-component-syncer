@@ -10,7 +10,13 @@ IMAGE := $(IMAGE_REGISTRY)/$(IMAGE_NAME):$(IMAGE_TAG)
 
 .DEFAULT_GOAL := help
 
-.PHONY: build push clean test test-integration test-s3 help
+.PHONY: build push clean test test-integration test-s3 lint format format-check help
+
+lint: ## Run ruff linter
+	uv run --with ruff ruff check src/ trigger.py
+
+format: ## Run ruff formatter
+	uv run --with ruff ruff format src/ trigger.py
 
 test: ## Run unit tests
 	cd src && uv run python -m pytest tests/ -m "not integration and not s3" -v
