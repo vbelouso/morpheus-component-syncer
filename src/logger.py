@@ -12,7 +12,7 @@ def setup_logging(log_level: str = "INFO"):
     )
 
     logger = logging.getLogger(__name__)
-    logger.debug(f"Log level set to {logging.getLevelName(level)}")
+    logger.debug("Log level set to %s", logging.getLevelName(level))
 
     return logger
 

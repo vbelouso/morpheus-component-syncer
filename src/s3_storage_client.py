@@ -69,7 +69,7 @@ class S3StorageClient:
             return metadata
         except ClientError as e:
             if e.response["Error"]["Code"] in ("NoSuchKey", "404"):
-                logger.debug(f"Object not found: s3://{target_bucket}/{object_key}")
+                logger.debug("Object not found: s3://%s/%s", target_bucket, object_key)
                 return None
             raise
 
@@ -86,7 +86,7 @@ class S3StorageClient:
             try:
                 self.client.delete_object(Bucket=target_bucket, Key=key)
             except ClientError as e:
-                logger.error(f"Error deleting {key}: {e}")
+                logger.error("Error deleting %s: %s", key, e)
 
     def sync_directory(
         self,
@@ -113,7 +113,7 @@ class S3StorageClient:
         exclude_list = exclude if exclude is not None else [".git"]
         exclude_set = set(exclude_list)
         if exclude_set:
-            logger.debug(f"Excluding paths containing: {sorted(list(exclude_set))}")
+            logger.debug("Excluding paths containing: %s", sorted(exclude_set))
 
         local_files_map = {}
         for p in local_path.rglob("*"):
@@ -129,16 +129,16 @@ class S3StorageClient:
         keys_to_upload = local_keys - remote_keys
         keys_to_delete = remote_keys - local_keys
         if keys_to_upload:
-            logger.debug(f"Files to upload: {sorted(list(keys_to_upload))}")
+            logger.debug("Files to upload: %s", sorted(keys_to_upload))
         if keys_to_delete:
-            logger.debug(f"Files to delete: {sorted(list(keys_to_delete))}")
+            logger.debug("Files to delete: %s", sorted(keys_to_delete))
 
-        logger.info(f"Uploading {len(keys_to_upload)} files to {s3_prefix}")
+        logger.info("Uploading %s files to %s", len(keys_to_upload), s3_prefix)
         for key in keys_to_upload:
             self.upload_file(f"{s3_prefix}{key}", local_files_map[key], bucket=target_bucket)
 
         if keys_to_delete:
-            logger.info(f"Deleting {len(keys_to_delete)} files from {s3_prefix}")
+            logger.info("Deleting %s files from %s", len(keys_to_delete), s3_prefix)
             full_keys_to_delete = [f"{s3_prefix}{key}" for key in keys_to_delete]
             self.remove_objects(full_keys_to_delete, bucket=target_bucket)
 
@@ -158,5 +158,5 @@ class S3StorageClient:
                 ExtraArgs={"Metadata": metadata or {}},
             )
         except ClientError as e:
-            logger.error(f"Upload failed for {object_name}: {e}")
+            logger.error("Upload failed for %s: %s", object_name, e)
             raise

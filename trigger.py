@@ -15,7 +15,7 @@ class H(BaseHTTPRequestHandler):
         if self.path != ENDPOINT:
             self.send_response(404)
             self.end_headers()
-            logger.warning(f"Invalid path requested: {self.path}")
+            logger.warning("Invalid path requested: %s", self.path)
             return
         length = int(self.headers.get("Content-Length", 0))
         body = self.rfile.read(length)
@@ -30,6 +30,6 @@ class H(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    logger.info(f"Starting trigger server on port {PORT}, endpoint {ENDPOINT}")
-    logger.info(f"Send POST requests with JSON payload to http://localhost:{PORT}{ENDPOINT}")
+    logger.info("Starting trigger server on port %s, endpoint %s", PORT, ENDPOINT)
+    logger.info("Send POST requests with JSON payload to http://localhost:%s%s", PORT, ENDPOINT)
     HTTPServer(("0.0.0.0", PORT), H).serve_forever()

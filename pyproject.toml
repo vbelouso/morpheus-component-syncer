@@ -41,6 +41,9 @@ select = [
     "UP",  # pyupgrade
     "B",   # flake8-bugbear
     "C4",  # flake8-comprehensions
+    "G",   # flake8-logging-format
+    "PT",  # flake8-pytest-style
+    "SIM", # flake8-simplify
     "RUF", # ruff-specific rules
 ]
 
