@@ -54,6 +54,11 @@ class S3StorageClient:
                 retries={"max_attempts": retries + 1, "mode": "standard"},
                 s3={"addressing_style": "path"},
                 max_pool_connections=50,
+                # Disable chunked transfer encoding with CRC32 trailers (boto3 >=1.36 default).
+                # Required for S3-compatible backends that do not support HTTP trailers.
+                # https://github.com/boto/boto3/issues/4435
+                request_checksum_calculation="when_required",
+                response_checksum_validation="when_required",
             ),
         )
 
@@ -133,9 +138,12 @@ class S3StorageClient:
         if keys_to_delete:
             logger.debug("Files to delete: %s", sorted(keys_to_delete))
 
-        logger.info("Uploading %s files to %s", len(keys_to_upload), s3_prefix)
-        for key in keys_to_upload:
+        total = len(keys_to_upload)
+        logger.info("Uploading %s files to %s", total, s3_prefix)
+        for i, key in enumerate(keys_to_upload, 1):
             self.upload_file(f"{s3_prefix}{key}", local_files_map[key], bucket=target_bucket)
+            if i % 100 == 0 or i == total:
+                logger.info("Uploaded %s/%s files to %s", i, total, s3_prefix)
 
         if keys_to_delete:
             logger.info("Deleting %s files from %s", len(keys_to_delete), s3_prefix)
