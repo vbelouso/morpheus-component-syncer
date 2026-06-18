@@ -166,9 +166,8 @@ def collect_and_serialize_documents(
         raise
     except Exception as e:
         current_logger.exception(
-            "Failed to process documents for %s: %s",
+            "Failed to process documents for %s",
             source_info.git_repo,
-            e,
         )
         raise DocumentCollectionError(f"Failed to process documents for {source_info.git_repo}") from e
 

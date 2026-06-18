@@ -273,7 +273,7 @@ class Worker:
             log_level,
             "Finished processing component [%s]: %s",
             result.report_id,
-            result.status.value,
+            result.status,
         )
         return result
 

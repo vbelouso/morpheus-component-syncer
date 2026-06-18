@@ -16,6 +16,8 @@ class _S3HeaderParsingFilter(logging.Filter):
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
+        if record.levelno < logging.WARNING:
+            return True
         msg = record.getMessage()
         return not ("MissingHeaderBodySeparatorDefect" in msg and "unparsed data: 'HTTP/1.1" in msg)
 
