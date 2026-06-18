@@ -181,47 +181,37 @@ def test_list_objects_empty_bucket():
 def test_remove_objects_empty_is_noop():
     storage, mock_s3 = make_storage()
     storage.remove_objects([])
-    mock_s3.delete_objects.assert_not_called()
+    mock_s3.delete_object.assert_not_called()
 
 
-def test_remove_objects_sends_correct_format():
+def test_remove_objects_deletes_each_key():
     storage, mock_s3 = make_storage()
-    mock_s3.delete_objects.return_value = {}
 
-    storage.remove_objects(["a", "b"])
+    storage.remove_objects(["a", "b", "c"])
 
-    mock_s3.delete_objects.assert_called_once_with(
-        Bucket="test-bucket",
-        Delete={"Objects": [{"Key": "a"}, {"Key": "b"}]},
-    )
-
-
-def test_remove_objects_chunks_at_1000():
-    storage, mock_s3 = make_storage()
-    mock_s3.delete_objects.return_value = {}
-    keys = [f"key-{i}" for i in range(1001)]
-
-    storage.remove_objects(keys)
-
-    assert mock_s3.delete_objects.call_count == 2
-    first = mock_s3.delete_objects.call_args_list[0][1]["Delete"]["Objects"]
-    second = mock_s3.delete_objects.call_args_list[1][1]["Delete"]["Objects"]
-    assert len(first) == 1000
-    assert len(second) == 1
+    assert mock_s3.delete_object.call_count == 3
+    mock_s3.delete_object.assert_any_call(Bucket="test-bucket", Key="a")
+    mock_s3.delete_object.assert_any_call(Bucket="test-bucket", Key="b")
+    mock_s3.delete_object.assert_any_call(Bucket="test-bucket", Key="c")
 
 
-def test_remove_objects_logs_errors_from_response(caplog):
+def test_remove_objects_logs_and_continues_on_error(caplog):
     import logging
     storage, mock_s3 = make_storage()
-    mock_s3.delete_objects.return_value = {
-        "Errors": [{"Key": "bad-key", "Message": "Access Denied"}]
-    }
+    err = make_client_error("AccessDenied")
+
+    def fail_first(Bucket, Key):
+        if Key == "bad-key":
+            raise err
+
+    mock_s3.delete_object.side_effect = fail_first
 
     with caplog.at_level(logging.ERROR):
-        storage.remove_objects(["bad-key"])
+        storage.remove_objects(["bad-key", "good-key"])
 
     assert "bad-key" in caplog.text
-    assert "Access Denied" in caplog.text
+    assert "AccessDenied" in caplog.text
+    assert mock_s3.delete_object.call_count == 2
 
 
 # ---------------------------------------------------------------------------
@@ -249,13 +239,9 @@ def test_sync_directory_deletes_orphaned_remote_files(tmp_path):
     paginator.paginate.return_value = [
         {"Contents": [{"Key": "repo/main/orphan.txt"}]}
     ]
-    mock_s3.delete_objects.return_value = {}
-
     storage.sync_directory(tmp_path, "repo/main")  # local is empty
 
-    mock_s3.delete_objects.assert_called_once()
-    deleted = mock_s3.delete_objects.call_args[1]["Delete"]["Objects"]
-    assert {"Key": "repo/main/orphan.txt"} in deleted
+    mock_s3.delete_object.assert_called_once_with(Bucket="test-bucket", Key="repo/main/orphan.txt")
 
 
 def test_sync_directory_excludes_git_by_default(tmp_path):

@@ -82,17 +82,11 @@ class S3StorageClient:
 
     def remove_objects(self, object_keys: Iterable[str], bucket: str | None = None):
         target_bucket = bucket or self.bucket_name
-        keys = list(object_keys)
-        if not keys:
-            return
-        for i in range(0, len(keys), 1000):
-            chunk = keys[i : i + 1000]
-            response = self.client.delete_objects(
-                Bucket=target_bucket,
-                Delete={"Objects": [{"Key": k} for k in chunk]},
-            )
-            for err in response.get("Errors", []):
-                logger.error(f"Error deleting {err['Key']}: {err['Message']}")
+        for key in object_keys:
+            try:
+                self.client.delete_object(Bucket=target_bucket, Key=key)
+            except ClientError as e:
+                logger.error(f"Error deleting {key}: {e}")
 
     def sync_directory(
         self,
