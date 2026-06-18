@@ -3,7 +3,7 @@ CONTAINER_ENGINE ?= $(shell which podman >/dev/null 2>&1 && echo podman || echo 
 # Image settings
 IMAGE_NAME ?= exploitiq-component-syncer
 IMAGE_TAG ?= latest
-IMAGE_REGISTRY ?= quay.io/vbelouso
+IMAGE_REGISTRY ?= quay.io/ecosystem-appeng
 
 # Full image reference
 IMAGE := $(IMAGE_REGISTRY)/$(IMAGE_NAME):$(IMAGE_TAG)
