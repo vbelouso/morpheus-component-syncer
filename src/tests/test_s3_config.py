@@ -1,18 +1,21 @@
+from unittest.mock import patch
+
 import pytest
 from pydantic import ValidationError
-from unittest.mock import patch
 
 BASE_ENV = {"S3_ACCESS_KEY": "testkey", "S3_SECRET_KEY": "testsecret"}
 
 
 def load(**overrides):
     from s3_storage_client import S3Config
+
     env = {**BASE_ENV, **overrides}
     with patch.dict("os.environ", env, clear=True):
         return S3Config()
 
 
 # --- happy paths ---
+
 
 def test_required_fields_parse():
     cfg = load()
@@ -86,8 +89,10 @@ def test_custom_bucket_name():
 
 # --- unhappy paths ---
 
+
 def test_missing_access_key_raises():
     from s3_storage_client import S3Config
+
     with patch.dict("os.environ", {"S3_SECRET_KEY": "secret"}, clear=True):
         with pytest.raises(ValidationError):
             S3Config()
@@ -95,6 +100,7 @@ def test_missing_access_key_raises():
 
 def test_missing_secret_key_raises():
     from s3_storage_client import S3Config
+
     with patch.dict("os.environ", {"S3_ACCESS_KEY": "key"}, clear=True):
         with pytest.raises(ValidationError):
             S3Config()
@@ -102,6 +108,7 @@ def test_missing_secret_key_raises():
 
 def test_missing_both_required_raises():
     from s3_storage_client import S3Config
+
     with patch.dict("os.environ", {}, clear=True):
         with pytest.raises(ValidationError):
             S3Config()

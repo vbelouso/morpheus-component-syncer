@@ -2,7 +2,6 @@ import logging
 import os
 import sys
 from pathlib import Path
-from typing import List
 
 import requests
 from requests import Session
@@ -47,15 +46,11 @@ class ReportClient:
         self.session.headers["Authorization"] = f"Bearer {self.token}"
 
     @staticmethod
-    def retrieve_auth_token(
-        env_var: str = "AUTH_TOKEN", token_path_var: str = "AUTH_TOKEN_PATH"
-    ) -> str:
+    def retrieve_auth_token(env_var: str = "AUTH_TOKEN", token_path_var: str = "AUTH_TOKEN_PATH") -> str:
         value = os.getenv(env_var)
         if value:
             return value.strip()
-        path = os.getenv(
-            token_path_var, "/var/run/secrets/kubernetes.io/serviceaccount/token"
-        )
+        path = os.getenv(token_path_var, "/var/run/secrets/kubernetes.io/serviceaccount/token")
         if path and Path(path).is_file():
             token = Path(path).read_text(encoding="utf-8").strip()
             if token:
@@ -87,12 +82,8 @@ class ReportClient:
         params = {"errorMessage": error_message}
         logger.debug(f"Reporting failure: report_id={report_id}, url={url}")
         try:
-            response = self.session.post(
-                url, params=params, verify=self.verify_tls, timeout=10
-            )
-            logger.info(
-                f"Failure reported for {report_id}: {response.status_code} {response.reason}"
-            )
+            response = self.session.post(url, params=params, verify=self.verify_tls, timeout=10)
+            logger.info(f"Failure reported for {report_id}: {response.status_code} {response.reason}")
             response.raise_for_status()
         except requests.exceptions.RequestException as e:
             logger.error(
@@ -102,7 +93,7 @@ class ReportClient:
             )
             raise ReportSubmissionError(str(e)) from e
 
-    def submit_reports(self, results: List[ComponentProcessResult]):
+    def submit_reports(self, results: list[ComponentProcessResult]):
 
         for result in results:
             url = f"{self.endpoint}/reports/{result.report_id}/submit"

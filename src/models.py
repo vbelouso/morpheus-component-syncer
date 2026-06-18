@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -7,7 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class ScanRequest(BaseModel):
     report_id: str
-    source_info: List[Dict[str, Any]]
+    source_info: list[dict[str, Any]]
 
 
 class ScanProcessResult(str, Enum):
@@ -17,10 +17,8 @@ class ScanProcessResult(str, Enum):
 
 class ComponentProcessResult(BaseModel):
     report_id: str = Field(..., description="The report_id reference for callback")
-    status: ScanProcessResult = Field(
-        ..., description="The status of the scan for this component"
-    )
-    details: Optional[Dict[str, Any]] = Field(
+    status: ScanProcessResult = Field(..., description="The status of the scan for this component")
+    details: dict[str, Any] | None = Field(
         None,
         description="Optional details about the scan result",
     )
@@ -43,9 +41,7 @@ class WorkerSettings(BaseSettings):
         description="Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL).",
     )
 
-    model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", case_sensitive=False, extra="ignore"
-    )
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", case_sensitive=False, extra="ignore")
 
     @field_validator("number_of_workers")
     @classmethod

@@ -6,7 +6,7 @@ import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 from dotenv import load_dotenv
 
@@ -54,7 +54,7 @@ class JobRunner:
             self.logger.critical(f"Failed to initialize S3Config: {e}", exc_info=True)
             raise
 
-    def _read_knative_event_data(self) -> Dict[str, Any]:
+    def _read_knative_event_data(self) -> dict[str, Any]:
         try:
             with open(self.event_path) as f:
                 return json.load(f)
@@ -74,7 +74,7 @@ class JobRunner:
             )
             raise
 
-    def _parse_knative_event(self, event_data: dict) -> List[ScanRequest]:
+    def _parse_knative_event(self, event_data: dict) -> list[ScanRequest]:
         """
         Parses component data from a potential CloudEvent envelope or a raw payload.
 
@@ -97,9 +97,7 @@ class JobRunner:
             try:
                 data = json.loads(payload)
             except json.JSONDecodeError:
-                self.logger.critical(
-                    f"Failed to decode JSON string in payload: {payload}", exc_info=True
-                )
+                self.logger.critical(f"Failed to decode JSON string in payload: {payload}", exc_info=True)
                 raise ValueError("Failed to decode JSON string in payload.")
         else:
             data = payload
@@ -107,23 +105,15 @@ class JobRunner:
         if isinstance(data, list):
             for repo_data in data:
                 if not isinstance(repo_data, dict):
-                    self.logger.warning(
-                        f"Skipping invalid repository data (not dict): {repo_data}"
-                    )
+                    self.logger.warning(f"Skipping invalid repository data (not dict): {repo_data}")
                     continue
                 if "report_id" not in repo_data or "source_info" not in repo_data:
-                    self.logger.warning(
-                        f"Skipping invalid repository data (missing fields): {repo_data}"
-                    )
+                    self.logger.warning(f"Skipping invalid repository data (missing fields): {repo_data}")
                     continue
-                component = ScanRequest(
-                    report_id=repo_data["report_id"], source_info=repo_data["source_info"]
-                )
+                component = ScanRequest(report_id=repo_data["report_id"], source_info=repo_data["source_info"])
                 components.append(component)
         elif isinstance(data, dict) and "report_id" in data and "source_info" in data:
-            component = ScanRequest(
-                report_id=data["report_id"], source_info=data["source_info"]
-            )
+            component = ScanRequest(report_id=data["report_id"], source_info=data["source_info"])
             components.append(component)
         else:
             raise ValueError(
@@ -133,7 +123,7 @@ class JobRunner:
 
         return components
 
-    def _calculate_batch_info(self, total_tasks: int) -> Tuple[int, int]:
+    def _calculate_batch_info(self, total_tasks: int) -> tuple[int, int]:
         num_workers = self.settings.number_of_workers
         pod_index = self.settings.pod_index
 
@@ -149,12 +139,10 @@ class JobRunner:
         return batch_size, offset
 
     async def _process_components(
-        self, components: List[ScanRequest], process_executor: ProcessPoolExecutor
-    ) -> List[ComponentProcessResult]:
+        self, components: list[ScanRequest], process_executor: ProcessPoolExecutor
+    ) -> list[ComponentProcessResult]:
         total_components = len(components)
-        self.logger.debug(
-            f"Received request with {total_components} component(s) to process."
-        )
+        self.logger.debug(f"Received request with {total_components} component(s) to process.")
         batch_size, offset = self._calculate_batch_info(total_components)
         self.logger.info(
             f"Pod {self.settings.pod_index + 1}/{self.settings.number_of_workers}: "
@@ -162,29 +150,18 @@ class JobRunner:
         )
 
         if batch_size == 0:
-            self.logger.info(
-                f"Pod {self.settings.pod_index + 1} has no components assigned. Exiting."
-            )
+            self.logger.info(f"Pod {self.settings.pod_index + 1} has no components assigned. Exiting.")
             return []
 
         assigned_components = components[offset : offset + batch_size]
         worker = Worker(self.s3_config, process_executor, self.report_client)
-        tasks = [
-            worker.process_single_component(component)
-            for component in assigned_components
-        ]
-        processing_results: List[ComponentProcessResult] = await asyncio.gather(
-            *tasks, return_exceptions=False
-        )
+        tasks = [worker.process_single_component(component) for component in assigned_components]
+        processing_results: list[ComponentProcessResult] = await asyncio.gather(*tasks, return_exceptions=False)
 
         return processing_results
 
-    def _report_final_results(
-        self, results: List[ComponentProcessResult], batch_size: int
-    ):
-        processed_count = sum(
-            1 for r in results if r.status == ScanProcessResult.successful
-        )
+    def _report_final_results(self, results: list[ComponentProcessResult], batch_size: int):
+        processed_count = sum(1 for r in results if r.status == ScanProcessResult.successful)
         failed_count = batch_size - processed_count
         self.logger.info(
             f"Pod {self.settings.pod_index + 1} batch complete. "
@@ -195,11 +172,7 @@ class JobRunner:
             self.logger.warning(f"Listing {failed_count} component failure(s):")
             errors = [r for r in results if r.status == ScanProcessResult.error]
             for r in errors:
-                error_msg = (
-                    r.details.get("message", "Unknown error")
-                    if r.details
-                    else "Unknown error"
-                )
+                error_msg = r.details.get("message", "Unknown error") if r.details else "Unknown error"
                 self.logger.warning(f"Component [{r.report_id}]: {error_msg}")
             raise JobExecutionError(f"{failed_count} component(s) failed to process.")
         else:
@@ -211,9 +184,7 @@ class JobRunner:
         components = self._parse_knative_event(event_data)
         self.logger.info(f"Parsed {len(components)} component(s) from event.")
         if not components:
-            self.logger.warning(
-                "No valid components parsed from the event. Exiting successfully."
-            )
+            self.logger.warning("No valid components parsed from the event. Exiting successfully.")
             return
 
         max_process_workers = os.cpu_count() or 1
@@ -243,9 +214,7 @@ class Worker:
         self.report_client = report_client
         self.logger = logging.getLogger(__name__)
 
-    async def process_single_component(
-        self, component: ScanRequest
-    ) -> ComponentProcessResult:
+    async def process_single_component(self, component: ScanRequest) -> ComponentProcessResult:
         loop = asyncio.get_event_loop()
         result: ComponentProcessResult
         try:
@@ -274,28 +243,20 @@ class Worker:
 
         try:
             if result.status == ScanProcessResult.successful:
-                await loop.run_in_executor(
-                    None, self.report_client.submit_reports, [result]
-                )
+                await loop.run_in_executor(None, self.report_client.submit_reports, [result])
             else:
                 await loop.run_in_executor(
                     None, self.report_client.report_failed, result.report_id, result.details["message"]
                 )
         except ReportSubmissionError as e:
-            self.logger.warning(
-                f"Submission failed for component [{component.report_id}]: {e}"
-            )
+            self.logger.warning(f"Submission failed for component [{component.report_id}]: {e}")
             result.status = ScanProcessResult.error
             if result.details:
                 result.details["message"] = str(e)
             else:
                 result.details = {"message": str(e)}
 
-        log_level = (
-            logging.INFO
-            if result.status == ScanProcessResult.successful
-            else logging.ERROR
-        )
+        log_level = logging.INFO if result.status == ScanProcessResult.successful else logging.ERROR
         self.logger.log(
             log_level,
             f"Finished processing component [{result.report_id}]: {result.status.value}",

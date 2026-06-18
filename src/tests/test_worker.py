@@ -1,9 +1,8 @@
-import asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
-from models import ComponentProcessResult, ScanProcessResult, ScanRequest
+from models import ScanProcessResult, ScanRequest
 from report_client import ReportSubmissionError
 from tests.conftest import make_worker
 
@@ -40,9 +39,7 @@ async def test_processing_error_calls_failed_not_submit():
     ):
         result = await worker.process_single_component(make_component())
 
-    report_client.report_failed.assert_called_once_with(
-        "report-1", "Failed to resolve ref for repo@main"
-    )
+    report_client.report_failed.assert_called_once_with("report-1", "Failed to resolve ref for repo@main")
     report_client.submit_reports.assert_not_called()
     assert result.status == ScanProcessResult.error
 

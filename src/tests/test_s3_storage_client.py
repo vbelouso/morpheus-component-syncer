@@ -1,7 +1,6 @@
-import pytest
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
 from botocore.exceptions import ClientError
 
 from repo_processor import SHA_COMMIT_META_KEY
@@ -32,6 +31,7 @@ def make_storage(**kwargs) -> tuple[S3StorageClient, MagicMock]:
 # Metadata key regression
 # ---------------------------------------------------------------------------
 
+
 def test_sha_commit_meta_key_is_boto3_normalized():
     assert SHA_COMMIT_META_KEY == "commit-sha"
 
@@ -39,6 +39,7 @@ def test_sha_commit_meta_key_is_boto3_normalized():
 # ---------------------------------------------------------------------------
 # upload_file
 # ---------------------------------------------------------------------------
+
 
 def test_upload_file_passes_correct_args(tmp_path):
     f = tmp_path / "docs.pkl"
@@ -80,6 +81,7 @@ def test_upload_file_reraises_client_error(tmp_path):
 # get_object_metadata — happy paths
 # ---------------------------------------------------------------------------
 
+
 def test_get_object_metadata_returns_full_dict():
     storage, mock_s3 = make_storage()
     mock_s3.head_object.return_value = {"Metadata": {"commit-sha": "abc", "other": "val"}}
@@ -115,6 +117,7 @@ def test_get_object_metadata_uses_custom_bucket():
 # get_object_metadata — unhappy paths
 # ---------------------------------------------------------------------------
 
+
 def test_get_object_metadata_returns_none_on_nosuchkey():
     storage, mock_s3 = make_storage()
     mock_s3.head_object.side_effect = make_client_error("NoSuchKey")
@@ -142,13 +145,12 @@ def test_get_object_metadata_reraises_other_client_errors():
 # list_objects
 # ---------------------------------------------------------------------------
 
+
 def test_list_objects_single_page():
     storage, mock_s3 = make_storage()
     paginator = MagicMock()
     mock_s3.get_paginator.return_value = paginator
-    paginator.paginate.return_value = [
-        {"Contents": [{"Key": "prefix/a"}, {"Key": "prefix/b"}]}
-    ]
+    paginator.paginate.return_value = [{"Contents": [{"Key": "prefix/a"}, {"Key": "prefix/b"}]}]
 
     assert list(storage.list_objects("prefix/")) == ["prefix/a", "prefix/b"]
 
@@ -178,6 +180,7 @@ def test_list_objects_empty_bucket():
 # remove_objects
 # ---------------------------------------------------------------------------
 
+
 def test_remove_objects_empty_is_noop():
     storage, mock_s3 = make_storage()
     storage.remove_objects([])
@@ -197,6 +200,7 @@ def test_remove_objects_deletes_each_key():
 
 def test_remove_objects_logs_and_continues_on_error(caplog):
     import logging
+
     storage, mock_s3 = make_storage()
     err = make_client_error("AccessDenied")
 
@@ -218,6 +222,7 @@ def test_remove_objects_logs_and_continues_on_error(caplog):
 # sync_directory
 # ---------------------------------------------------------------------------
 
+
 def test_sync_directory_uploads_new_local_files(tmp_path):
     (tmp_path / "file.txt").write_text("hello")
     storage, mock_s3 = make_storage()
@@ -236,9 +241,7 @@ def test_sync_directory_deletes_orphaned_remote_files(tmp_path):
     storage, mock_s3 = make_storage()
     paginator = MagicMock()
     mock_s3.get_paginator.return_value = paginator
-    paginator.paginate.return_value = [
-        {"Contents": [{"Key": "repo/main/orphan.txt"}]}
-    ]
+    paginator.paginate.return_value = [{"Contents": [{"Key": "repo/main/orphan.txt"}]}]
     storage.sync_directory(tmp_path, "repo/main")  # local is empty
 
     mock_s3.delete_object.assert_called_once_with(Bucket="test-bucket", Key="repo/main/orphan.txt")
@@ -269,9 +272,7 @@ def test_sync_directory_no_upload_no_delete_when_in_sync(tmp_path):
     paginator = MagicMock()
     mock_s3.get_paginator.return_value = paginator
     # remote already has the file
-    paginator.paginate.return_value = [
-        {"Contents": [{"Key": "repo/main/file.txt"}]}
-    ]
+    paginator.paginate.return_value = [{"Contents": [{"Key": "repo/main/file.txt"}]}]
 
     storage.sync_directory(tmp_path, "repo/main")
 

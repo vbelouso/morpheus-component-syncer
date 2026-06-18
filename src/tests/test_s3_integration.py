@@ -7,18 +7,20 @@ Layer 1 — real MinIO (requires Docker):
 Layer 2 — real AWS S3 (requires S3_TEST_BUCKET env var + credentials):
     S3_TEST_BUCKET=my-bucket pytest -m s3
 """
+
 import os
 import uuid
-import pytest
 from pathlib import Path
 
-from s3_storage_client import S3StorageClient
-from repo_processor import SHA_COMMIT_META_KEY
+import pytest
 
+from repo_processor import SHA_COMMIT_META_KEY
+from s3_storage_client import S3StorageClient
 
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
+
 
 def _make_client(endpoint: str, access_key: str, secret_key: str, bucket: str) -> S3StorageClient:
     return S3StorageClient(
@@ -103,6 +105,7 @@ def aws_s3_client():
 # ---------------------------------------------------------------------------
 # Shared test logic (runs against both MinIO and AWS S3)
 # ---------------------------------------------------------------------------
+
 
 def run_upload_and_metadata_roundtrip(client: S3StorageClient, tmp_path: Path):
     """Upload a file with SHA metadata and read it back."""
@@ -201,6 +204,7 @@ def run_sync_directory(client: S3StorageClient, tmp_path: Path):
 # MinIO integration tests
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.integration
 def test_minio_upload_and_metadata_roundtrip(minio_client, tmp_path):
     run_upload_and_metadata_roundtrip(minio_client, tmp_path)
@@ -235,6 +239,7 @@ def test_minio_missing_object_returns_none(minio_client):
 # ---------------------------------------------------------------------------
 # AWS S3 integration tests
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.s3
 def test_aws_s3_upload_and_metadata_roundtrip(aws_s3_client, tmp_path):

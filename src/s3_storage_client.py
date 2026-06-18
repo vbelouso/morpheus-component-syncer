@@ -1,6 +1,6 @@
 import logging
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable, List, Optional
 
 import boto3
 from botocore.config import Config
@@ -17,7 +17,7 @@ class S3Config(BaseSettings):
     access_key: str = Field(..., alias="S3_ACCESS_KEY")
     secret_key: str = Field(..., alias="S3_SECRET_KEY")
     verify_tls: bool = Field(True, alias="S3_VERIFY_TLS")
-    ca_bundle: Optional[str] = Field(None, alias="S3_CA_BUNDLE")
+    ca_bundle: str | None = Field(None, alias="S3_CA_BUNDLE")
     retries: int = Field(3, alias="S3_RETRIES")
     bucket_name: str = Field("cloud-syncer", alias="S3_BUCKET_NAME")
 
@@ -93,7 +93,7 @@ class S3StorageClient:
         local_path: Path,
         s3_prefix: str,
         bucket: str | None = None,
-        exclude: Optional[List[str]] = None,
+        exclude: list[str] | None = None,
     ):
         """
         Synchronizes a local directory with an S3 prefix.
@@ -109,10 +109,7 @@ class S3StorageClient:
         target_bucket = bucket or self.bucket_name
         s3_prefix = s3_prefix.rstrip("/") + "/"
 
-        remote_keys = {
-            key[len(s3_prefix) :]
-            for key in self.list_objects(s3_prefix, bucket=target_bucket)
-        }
+        remote_keys = {key[len(s3_prefix) :] for key in self.list_objects(s3_prefix, bucket=target_bucket)}
         exclude_list = exclude if exclude is not None else [".git"]
         exclude_set = set(exclude_list)
         if exclude_set:
@@ -138,9 +135,7 @@ class S3StorageClient:
 
         logger.info(f"Uploading {len(keys_to_upload)} files to {s3_prefix}")
         for key in keys_to_upload:
-            self.upload_file(
-                f"{s3_prefix}{key}", local_files_map[key], bucket=target_bucket
-            )
+            self.upload_file(f"{s3_prefix}{key}", local_files_map[key], bucket=target_bucket)
 
         if keys_to_delete:
             logger.info(f"Deleting {len(keys_to_delete)} files from {s3_prefix}")
