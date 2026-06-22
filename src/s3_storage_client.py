@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import boto3
@@ -18,8 +19,10 @@ class S3Config(BaseSettings):
     secret_key: str = Field(..., alias="S3_SECRET_KEY")
     verify_tls: bool = Field(True, alias="S3_VERIFY_TLS")
     ca_bundle: str | None = Field(None, alias="S3_CA_BUNDLE")
+    region: str | None = Field(None, alias="S3_REGION")
     retries: int = Field(3, alias="S3_RETRIES")
     bucket_name: str = Field("cloud-syncer", alias="S3_BUCKET_NAME")
+    upload_workers: int = Field(1, alias="S3_UPLOAD_WORKERS")
 
     @field_validator("endpoint", mode="before")
     @classmethod
@@ -42,18 +45,22 @@ class S3StorageClient:
         verify: bool | str,
         bucket_name: str,
         retries: int = 3,
+        region: str | None = None,
+        upload_workers: int = 1,
     ):
         self.bucket_name = bucket_name
+        self.upload_workers = upload_workers
         self.client = boto3.client(
             "s3",
             endpoint_url=endpoint,
             aws_access_key_id=access_key,
             aws_secret_access_key=secret_key,
+            region_name=region,
             verify=verify,
             config=Config(
                 retries={"max_attempts": retries + 1, "mode": "standard"},
                 s3={"addressing_style": "path"},
-                max_pool_connections=50,
+                max_pool_connections=max(10, upload_workers),
                 # Disable chunked transfer encoding with CRC32 trailers (boto3 >=1.36 default).
                 # Required for S3-compatible backends that do not support HTTP trailers.
                 # https://github.com/boto/boto3/issues/4435
@@ -139,11 +146,20 @@ class S3StorageClient:
             logger.debug("Files to delete: %s", sorted(keys_to_delete))
 
         total = len(keys_to_upload)
-        logger.info("Uploading %s files to %s", total, s3_prefix)
-        for i, key in enumerate(keys_to_upload, 1):
+        logger.info("Uploading %s files to %s (workers=%s)", total, s3_prefix, self.upload_workers)
+        uploaded = 0
+
+        def _upload(key: str) -> str:
             self.upload_file(f"{s3_prefix}{key}", local_files_map[key], bucket=target_bucket)
-            if i % 100 == 0 or i == total:
-                logger.info("Uploaded %s/%s files to %s", i, total, s3_prefix)
+            return key
+
+        with ThreadPoolExecutor(max_workers=self.upload_workers) as executor:
+            futures = {executor.submit(_upload, key): key for key in keys_to_upload}
+            for future in as_completed(futures):
+                future.result()
+                uploaded += 1
+                if uploaded % 100 == 0 or uploaded == total:
+                    logger.info("Uploaded %s/%s files to %s", uploaded, total, s3_prefix)
 
         if keys_to_delete:
             logger.info("Deleting %s files from %s", len(keys_to_delete), s3_prefix)

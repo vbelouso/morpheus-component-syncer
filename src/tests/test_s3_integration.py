@@ -75,30 +75,19 @@ def aws_s3_client():
 
     access_key = os.environ.get("S3_ACCESS_KEY", "")
     secret_key = os.environ.get("S3_SECRET_KEY", "")
+    region = os.environ.get("S3_REGION")
+    endpoint = os.environ.get("S3_ENDPOINT", "https://s3.amazonaws.com")
 
-    import boto3
-    from botocore.config import Config
-
-    kwargs = {
-        "config": Config(s3={"addressing_style": "path"}),
-        "verify": True,
-    }
-    if access_key and secret_key:
-        kwargs["aws_access_key_id"] = access_key
-        kwargs["aws_secret_access_key"] = secret_key
-
-    raw = boto3.client("s3", **kwargs)
-    # verify bucket is accessible before running tests
-    raw.head_bucket(Bucket=bucket)
-
-    # use endpoint_url=None for real AWS (boto3 default)
     client = S3StorageClient(
-        endpoint="https://s3.amazonaws.com",
+        endpoint=endpoint,
         access_key=access_key or "ignored",
         secret_key=secret_key or "ignored",
         verify=True,
         bucket_name=bucket,
+        region=region,
     )
+    # verify bucket is accessible before running tests
+    client.client.head_bucket(Bucket=bucket)
     return client
 
 

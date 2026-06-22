@@ -196,6 +196,8 @@ def process_repository_payload(
             verify=s3_config.resolved_verify,
             retries=s3_config.retries,
             bucket_name=s3_config.bucket_name,
+            region=s3_config.region,
+            upload_workers=s3_config.upload_workers,
         )
         local_logger.debug("S3StorageClient initialized in PID %s for Report ID %s", os.getpid(), report_id)
     except Exception as e:
