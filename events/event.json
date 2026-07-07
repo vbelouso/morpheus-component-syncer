@@ -1,7 +1,7 @@
 {
   "specversion": "1.0",
   "id": "a5a2fef6-2945-4671-88e4-5ae99d8e17b8",
-  "source": "agent.morpheus.client",
+  "source": "exploit-iq.client",
   "type": "component.analysis",
   "datacontenttype": "application/json",
   "data": [
