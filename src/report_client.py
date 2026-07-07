@@ -2,7 +2,6 @@ import logging
 import os
 import sys
 from pathlib import Path
-from typing import List
 
 import requests
 from requests import Session
@@ -44,17 +43,14 @@ class ReportClient:
         self.session = Session()
         self.session.mount("http://", adapter)
         self.session.mount("https://", adapter)
+        self.session.headers["Authorization"] = f"Bearer {self.token}"
 
     @staticmethod
-    def retrieve_auth_token(
-        env_var: str = "AUTH_TOKEN", token_path_var: str = "AUTH_TOKEN_PATH"
-    ) -> str:
+    def retrieve_auth_token(env_var: str = "AUTH_TOKEN", token_path_var: str = "AUTH_TOKEN_PATH") -> str:
         value = os.getenv(env_var)
         if value:
             return value.strip()
-        path = os.getenv(
-            token_path_var, "/var/run/secrets/kubernetes.io/serviceaccount/token"
-        )
+        path = os.getenv(token_path_var, "/var/run/secrets/kubernetes.io/serviceaccount/token")
         if path and Path(path).is_file():
             token = Path(path).read_text(encoding="utf-8").strip()
             if token:
@@ -66,7 +62,7 @@ class ReportClient:
         try:
             token = cls.retrieve_auth_token()
         except Exception as e:
-            logger.critical(f"Failed to retrieve auth token: {e}", exc_info=True)
+            logger.critical("Failed to retrieve auth token: %s", e, exc_info=True)
             sys.exit(1)
         endpoint = os.getenv("API_ENDPOINT")
         if not endpoint:
@@ -83,49 +79,43 @@ class ReportClient:
 
     def report_failed(self, report_id: str, error_message: str):
         url = f"{self.endpoint}/reports/{report_id}/failed"
-        headers = {
-            "Authorization": f"Bearer {self.token}",
-        }
         params = {"errorMessage": error_message}
-        logger.debug(f"Reporting failure: report_id={report_id}, url={url}")
+        logger.debug("Reporting failure: report_id=%s, url=%s", report_id, url)
         try:
-            response = self.session.post(
-                url, headers=headers, params=params, verify=self.verify_tls, timeout=10
-            )
-            logger.info(
-                f"Failure reported for {report_id}: {response.status_code} {response.reason}"
-            )
+            response = self.session.post(url, params=params, verify=self.verify_tls, timeout=10)
+            logger.info("Failure reported for %s: %s %s", report_id, response.status_code, response.reason)
             response.raise_for_status()
         except requests.exceptions.RequestException as e:
-            logger.error(
-                f"Failed to report error for report_id={report_id}. "
-                f"Status: {getattr(e.response, 'status_code', 'N/A')}. Error: {e}",
-                exc_info=True,
+            logger.exception(
+                "Failed to report error for report_id=%s. Status: %s. Error: %s",
+                report_id,
+                getattr(e.response, "status_code", "N/A"),
+                e,
             )
             raise ReportSubmissionError(str(e)) from e
 
-    def submit_reports(self, results: List[ComponentProcessResult]):
+    def submit_reports(self, results: list[ComponentProcessResult]):
 
         for result in results:
             url = f"{self.endpoint}/reports/{result.report_id}/submit"
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.token}",
-            }
-            logger.debug(f"Submitting report: report_id={result.report_id}, url={url}")
+            logger.debug("Submitting report: report_id=%s, url=%s", result.report_id, url)
             try:
                 response = self.session.post(
-                    url, headers=headers, verify=self.verify_tls, timeout=10
+                    url, headers={"Content-Type": "application/json"}, verify=self.verify_tls, timeout=10
                 )
                 logger.info(
-                    f"Report submit successful for {result.report_id}: {response.status_code} {response.reason}"
+                    "Report submit successful for %s: %s %s",
+                    result.report_id,
+                    response.status_code,
+                    response.reason,
                 )
                 response.raise_for_status()
             except requests.exceptions.RequestException as e:
-                logger.error(
-                    f"Report submission failed for report_id={result.report_id}. "
-                    f"Status: {getattr(e.response, 'status_code', 'N/A')}. Error: {e}",
-                    exc_info=True,
+                logger.exception(
+                    "Report submission failed for report_id=%s. Status: %s. Error: %s",
+                    result.report_id,
+                    getattr(e.response, "status_code", "N/A"),
+                    e,
                 )
 
                 error_summary = str(e)

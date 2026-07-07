@@ -1,28 +1,25 @@
-# ExploitIQ Component Syncer
+# Exploit Intelligence Component Syncer
 
-The ExploitIQ Component Syncer processes Git repository content and synchronizes it to S3-compatible storage. It clones repositories, serializes documents into pickle files, and uploads the processed content to MinIO or other S3-compatible storage.
+The Exploit Intelligence Component Syncer processes Git repository content and synchronizes it to S3-compatible storage. It clones repositories, serializes documents into pickle files, and uploads the processed content to an S3-compatible bucket.
 
-[ExploitIQ client](https://github.com/RHEcosystemAppEng/agent-morpheus-client) triggers this service through Knative Events and JobSink. For development and testing, you can run it locally.
+[ExploitIQ client](https://github.com/RHEcosystemAppEng/agent-morpheus-client) triggers this service through Knative Events and JobSink. For development and testing, you can run it locally without a Knative cluster.
 
 ## Features
 
-* Clones/updates a Git repository locally.
-* Serializes processed documents into a pickle file.
-* Synchronizes the repository content (including the pickle file) to an S3 bucket.
-* Uses commit SHA to determine if synchronization is needed.
+* Clones a Git repository and serializes processed documents into a pickle file.
+* Synchronizes repository content to an S3-compatible bucket.
+* Uses commit SHA metadata to skip synchronization when content is already up to date.
 
-## Setup
-
-### Prerequisites
+## Prerequisites
 
 * Python 3.12
-* Git installed on your system
-* Docker/Podman (for running MinIO locally)
-* [uv](https://docs.astral.sh/uv/getting-started/installation) package manager.
+* Git
+* Docker or Podman
+* [uv](https://docs.astral.sh/uv/getting-started/installation) package manager
 
-### 1. Create a Python Virtual Environment
+## Installation
 
-Use a virtual environment to manage project dependencies.
+### 1. Create a Virtual Environment
 
 ```bash
 uv venv --python 3.12
@@ -31,123 +28,109 @@ source .venv/bin/activate
 
 ### 2. Install Dependencies
 
-Once your virtual environment is activated, install the required Python packages.
-
 ```bash
 GIT_LFS_SKIP_SMUDGE=1 uv pip install -e .
 ```
 
 > [!NOTE]
-> `GIT_LFS_SKIP_SMUDGE=1` is required because the `exploit_iq_commons` dependency is sourced from a repository that uses Git LFS for binary assets. Without this flag, the installation fails when Git attempts to download LFS objects that are not needed for the package itself.
+> `GIT_LFS_SKIP_SMUDGE=1` is required because the `exploit_iq_commons` dependency is sourced from a repository that uses Git LFS. Without this flag, the installation fails when Git attempts to download LFS objects.
 
-### 3. Set up MinIO (Local S3 Storage)
+## Running the Service
 
-This project is configured to use a local MinIO instance.
-
-#### a. Run MinIO with Docker/Podman
-
-> [!IMPORTANT]  
-> Due to MinIO’s unexpected changes in RELEASE.2025-05-24T17-08-30Z, we're sticking with the previous version.
-> [Source](https://github.com/minio/minio/discussions/21326)
+The service reads a Knative event file, resolves the current commit SHA for each component, and synchronizes repository content to S3.
 
 ```bash
-podman run \
-    -p 9000:9000\
-    -p 9001:9001 \
-    -v ~/minio/data:/data:Z \
-    -e "MINIO_ROOT_USER=ROOTNAME" \
-    -e "MINIO_ROOT_PASSWORD=CHANGEME123" \
-    quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z server /data \
-    --console-address ":9001"
+K_EVENT_PATH=events/event_single.json uv run python src/main.py
 ```
 
-This command starts MinIO on port `9000` (API) and `9001` (Console) with default root credentials `ROOTNAME:CHANGEME123`.
+The service performs the following steps:
 
-#### b. Create an S3 Bucket
+1. Reads the Knative event file and parses the list of components to process.
+2. For each component, resolves the current commit SHA from the remote Git repository.
+3. Checks whether the S3 bucket already contains a pickle file with a matching commit SHA.
+4. If the content is up to date, then the service skips processing.
+5. If the content is outdated or missing, then the service clones the repository, collects documents, uploads all repository files to S3, and stores the pickle file with the commit SHA as metadata.
+6. Reports results to the backend API.
 
-Access the MinIO Console in your browser (e.g., `http://localhost:9001`).
+To run the service, you need an S3-compatible storage backend and a backend API endpoint. Refer to the [Local Development](#local-development) section if you do not have these available.
 
-1. Navigate to **Buckets**.
-2. Click on the **+ Create Bucket** button.
-3. Enter `cloud-syncer` as the bucket name.
-4. Click **Create Bucket**.
+## Local Development
 
-#### c. Create an API Key (Access Key & Secret Key)
+This section describes how to run the service locally without a Knative cluster or a production backend.
 
-Although you can use the root credentials (`ROOTNAME:CHANGEME123`), create a dedicated API key for the application.
+### 1. Set Up S3 Storage
 
-1. In the MinIO Console, go to **User** -> **Access Keys**.
-2. Click **+ Create Access Key**.
-3. Generate an Access Key and Secret Key.
-4. Download created Access Key and Secret Key.
+The service requires an S3-compatible storage backend.
 
-**Important:** Record the **Access Key** and **Secret Key**. You need them to configure the environment variables in the next step.
+* **MinIO (recommended for local development):** See [docs/minio.md](docs/minio.md) for automated and manual setup instructions.
+* **AWS S3:** See [docs/aws-s3.md](docs/aws-s3.md) for an end-to-end guide covering bucket creation, IAM configuration, and verification.
 
-### 4. Configure Environment Variables
+### 2. Configure Environment Variables
 
-Create a `.env` file in the project root directory with required variables:
+Create a `.env` file in the project root:
 
 ```ini
-MINIO_ACCESS_KEY=your-access-key
-MINIO_SECRET_KEY=your-secret-key
+S3_ACCESS_KEY=your-access-key
+S3_SECRET_KEY=your-secret-key
 API_ENDPOINT=http://localhost:8080/api/v1
-AUTH_TOKEN=your-auth-token
+AUTH_TOKEN=local-dev-token
 ```
 
-> [!TIP]
-> You can also export variables directly in your shell using `export VAR_NAME=value` syntax.
-
-#### Environment Variables Reference
+#### Environment Variable Reference
 
 | Variable | Required | Default | Description |
 | :--- | :---: | :--- | :--- |
+| `S3_ACCESS_KEY` | ✓ | — | Access key for S3-compatible storage |
+| `S3_SECRET_KEY` | ✓ | — | Secret key for S3-compatible storage |
 | `API_ENDPOINT` | ✓ | — | Backend API endpoint for report submission |
-| `AUTH_TOKEN` | ✓* | — | Authentication token for API requests |
-| `AUTH_TOKEN_PATH` | ✓* | `/var/run/secrets/.../token` | Path to token file (alternative to `AUTH_TOKEN`) |
-| `JOB_COMPLETION_INDEX` | | `0` | Index of current worker (0-based) |
-| `K_EVENT_PATH` | | `/etc/jobsink-event` | Path to Knative event file |
-| `LOG_LEVEL` | | `INFO` | Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL) |
-| `MINIO_ACCESS_KEY` | ✓ | — | Access key for MinIO/S3 storage |
-| `MINIO_BACKOFF` | | `0.2` | Backoff factor for retries |
-| `MINIO_BUCKET_NAME` | | `cloud-syncer` | S3 bucket name |
-| `MINIO_ENDPOINT` | | `localhost:9000` | MinIO/S3 server endpoint |
-| `MINIO_RETRIES` | | `3` | Number of retries for MinIO operations |
-| `MINIO_SECRET_KEY` | ✓ | — | Secret key for MinIO/S3 storage |
-| `MINIO_SECURE` | | `False` | Use HTTPS for MinIO connection |
+| `AUTH_TOKEN` | ✓* | — | Bearer token sent in the `Authorization` header for all backend API requests. For local development with a mock backend, any non-empty string works. |
+| `AUTH_TOKEN_PATH` | ✓* | `/var/run/secrets/kubernetes.io/serviceaccount/token` | Path to a file containing the Bearer token. On OpenShift or Kubernetes, the pod's service account token is automatically mounted at the default path, so you do not need to set this variable. |
+| `S3_ENDPOINT` | | `http://localhost:9000` | S3-compatible storage endpoint (include scheme) |
+| `S3_BUCKET_NAME` | | `cloud-syncer` | S3 bucket name |
+| `S3_VERIFY_TLS` | | `true` | Verify TLS certificates for S3 connections. Set to `false` for self-signed certificates. |
+| `S3_CA_BUNDLE` | | — | Path to a custom CA bundle PEM file. Overrides `S3_VERIFY_TLS` when set. |
+| `S3_REGION` | | — | AWS region for the S3 bucket (required for non-`us-east-1` AWS S3 buckets) |
+| `S3_RETRIES` | | `3` | Number of retries for S3 operations |
+| `S3_UPLOAD_WORKERS` | | `1` | Number of parallel upload threads. Increase to `10`–`20` for AWS S3. |
+| `JOB_COMPLETION_INDEX` | | `0` | Index of the current worker pod (0-based) |
+| `K_EVENT_PATH` | | `/etc/jobsink-event` | Path to the Knative event file |
+| `LOG_LEVEL` | | `INFO` | Logging level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`) |
 | `NUMBER_OF_WORKERS` | | `1` | Total number of worker pods |
-| `VERIFY_TLS` | | `true` | Verify TLS certificates for API requests |
+| `VERIFY_TLS` | | `true` | Verify TLS certificates for backend API requests |
 
 *Either `AUTH_TOKEN` or `AUTH_TOKEN_PATH` must be set.
 
-### 5. Workload Examples (Knative Events)
+### 3. Start a Mock Backend
 
-The ExploitIQ Component Syncer processes data from Knative events. Test different processing scenarios using the provided example event files:
-
-* [`events/event.json`](events/event.json): A sample Knative event file demonstrating a complex workload with multiple source items.
-* [`events/event_single.json`](events/event_single.json): A sample Knative event file demonstrating a workload with a single source item.
-
-The `K_EVENT_PATH` environment variable should be set to the path of the event file you wish to process.
-
-## Running the Script
-
-Make sure your virtual environment is activated and MinIO is running.
+If you do not have a running ExploitIQ backend, start a local mock server that accepts all POST requests and returns HTTP 202. The service requires a reachable `API_ENDPOINT` to report processing results.
 
 ```bash
-python src/main.py
+python3 -c "
+from http.server import HTTPServer, BaseHTTPRequestHandler
+class H(BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.send_response(202)
+        self.end_headers()
+        print(f'POST {self.path} -> 202')
+    def log_message(self, *a): pass
+print('Mock backend listening on :8080')
+HTTPServer(('0.0.0.0', 8080), H).serve_forever()
+"
 ```
 
-The application performs the following steps:
+Keep this running in a separate terminal before starting the service.
 
-1. Checks the remote Git repository for the latest commit SHA.
-2. Compares it with the SHA of a pickle file stored in S3.
-3. If the local repository is not up-to-date in S3, it performs the following actions:
-    a. Clones the Git repository locally and generates a pickle file.
-    b. Deletes all existing content within the specific repository/branch prefix in your S3 bucket.
-    c. Uploads the newly processed and filtered content from the local repository to S3.
+### 4. Trigger Without Knative
 
-## Local Trigger Mode
+In production, Knative delivers events to the service by writing an event file to the pod. To replicate this locally, use one of the following methods.
 
-You can run the `ExploitIQ Component Syncer` locally without Knative by exposing an HTTP trigger.
+**Method 1 — Direct file reference (simplest):**
+
+```bash
+K_EVENT_PATH=events/event_single.json uv run python src/main.py
+```
+
+**Method 2 — HTTP trigger server (simulates Knative delivery):**
 
 1. Start the trigger server:
 
@@ -155,7 +138,7 @@ You can run the `ExploitIQ Component Syncer` locally without Knative by exposing
    TRIGGER_PORT=18080 TRIGGER_ENDPOINT=/trigger python trigger.py
    ```
 
-2. Send an event to trigger processing:
+2. Send an event:
 
    ```bash
    curl -X POST http://localhost:18080/trigger \
@@ -165,10 +148,20 @@ You can run the `ExploitIQ Component Syncer` locally without Knative by exposing
 
 ## Running Tests
 
-The test suite requires no external services. MinIO, the backend API, and Git operations are all mocked.
+```bash
+# Unit tests (no external services required)
+make test
 
-Run all tests:
+# Integration tests against a real MinIO instance (requires Docker)
+make test-integration
+
+# Integration tests against a real AWS S3 bucket
+S3_TEST_BUCKET=my-bucket make test-s3
+```
+
+## Building the Container Image
 
 ```bash
-make test
+make build   # auto-detects Docker or Podman
+make push
 ```

@@ -1,0 +1,6 @@
+pre-commit:
+  commands:
+    format:
+      glob: "*.py"
+      run: uv run --with ruff ruff format {staged_files}
+      stage_fixed: true
